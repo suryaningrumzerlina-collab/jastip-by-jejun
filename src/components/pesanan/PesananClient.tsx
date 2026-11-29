@@ -172,6 +172,9 @@ export function PesananClient({
         actionLabel="Catat"
         actionIcon="solar:add-circle-bold"
         onActionClick={handleOpenAdd}
+        secondaryActionLabel="Import Pesanan"
+        secondaryActionIcon="solar:cloud-upload-bold"
+        onSecondaryActionClick={() => setBulkOpen(true)}
       >
         {/* Filter Chips */}
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
@@ -211,15 +214,6 @@ export function PesananClient({
                 <option value="nama_asc">Nama (A–Z)</option>
               </select>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setBulkOpen(true)}
-              className="px-3 py-1.5 rounded-full bg-white border border-[#EBDCC7]/70 shadow-xs text-xs font-bold text-[#4ECDC4] hover:bg-[#4ECDC4]/10 flex items-center gap-1.5 cursor-pointer"
-            >
-              <Icon icon="solar:cloud-upload-bold" width={15} height={15} />
-              <span>Import</span>
-            </button>
           </div>
 
           <div

@@ -167,6 +167,9 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         actionLabel="Tambah"
         actionIcon="solar:add-circle-bold"
         onActionClick={handleOpenAdd}
+        secondaryActionLabel="Import Produk"
+        secondaryActionIcon="solar:cloud-upload-bold"
+        onSecondaryActionClick={() => setBulkOpen(true)}
       >
         {/* Toggle Folder Brand, Import Excel & Switch Layout Card/Tabel */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -184,15 +187,6 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
             >
               <Icon icon="solar:folder-with-files-bold" width={16} height={16} />
               <span>Folder Brand</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setBulkOpen(true)}
-              className="px-3.5 py-1.5 rounded-full bg-white/80 hover:bg-white border border-[#EBDCC7] font-bold text-xs text-[#4ECDC4] flex items-center gap-1.5 cursor-pointer"
-            >
-              <Icon icon="solar:cloud-upload-bold" width={16} height={16} />
-              <span>Import</span>
             </button>
           </div>
 
