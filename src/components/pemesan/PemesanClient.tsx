@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink } from '@/lib/utils'
+import { isAnonymousName, isMissingWa } from '@/lib/bulkUpload'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { PemesanFormModal } from './PemesanFormModal'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -153,34 +154,51 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
                 {letter}
               </h2>
               <div className="bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-[#EBDCC7]/50 divide-y divide-[#FAF5EB] overflow-hidden">
-                {contacts.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedContact(item)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#FAF5EB]/60 active:bg-[#FAF5EB] transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-[#4ECDC4]/15 text-[#4ECDC4] font-black text-sm flex items-center justify-center shrink-0">
-                        {item.nama_jastiper.trim().charAt(0).toUpperCase()}
+                {contacts.map((item) => {
+                  const anonName = isAnonymousName(item.nama_jastiper)
+                  const missingWa = isMissingWa(item.no_wa)
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedContact(item)}
+                      className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#FAF5EB]/60 active:bg-[#FAF5EB] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-[#4ECDC4]/15 text-[#4ECDC4] font-black text-sm flex items-center justify-center shrink-0">
+                          {item.nama_jastiper.trim().charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-black text-sm text-[#2D3436] truncate">
+                              {item.nama_jastiper}
+                            </p>
+                            {anonName && (
+                              <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436]">
+                                Nama Perlu Diisi
+                              </span>
+                            )}
+                            {missingWa && (
+                              <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FF6B6B]/15 text-[#FF6B6B]">
+                                WA Perlu Diisi
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold text-[#636E72] truncate">
+                            {missingWa ? 'Nomor WA belum diisi' : `+${item.no_wa}`}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-black text-sm text-[#2D3436] truncate">
-                          {item.nama_jastiper}
-                        </p>
-                        <p className="text-xs font-bold text-[#636E72] truncate">
-                          +{item.no_wa}
-                        </p>
-                      </div>
-                    </div>
-                    <Icon
-                      icon="solar:alt-arrow-right-bold"
-                      width={18}
-                      height={18}
-                      className="text-[#636E72]/60 shrink-0"
-                    />
-                  </button>
-                ))}
+                      <Icon
+                        icon="solar:alt-arrow-right-bold"
+                        width={18}
+                        height={18}
+                        className="text-[#636E72]/60 shrink-0"
+                      />
+                    </button>
+                  )
+                })}
               </div>
             </section>
           ))}
@@ -208,8 +226,27 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
               {selectedContact.nama_jastiper}
             </h2>
             <p className="text-sm font-bold text-[#4ECDC4] mt-0.5">
-              +{selectedContact.no_wa}
+              {isMissingWa(selectedContact.no_wa)
+                ? 'Nomor WA belum diisi (-)'
+                : `+${selectedContact.no_wa}`}
             </p>
+
+            {/* Badge Pengingat di Detail Kontak */}
+            {(isAnonymousName(selectedContact.nama_jastiper) ||
+              isMissingWa(selectedContact.no_wa)) && (
+              <div className="flex items-center justify-center gap-1.5 flex-wrap mt-2">
+                {isAnonymousName(selectedContact.nama_jastiper) && (
+                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436]">
+                    Nama Perlu Diisi
+                  </span>
+                )}
+                {isMissingWa(selectedContact.no_wa) && (
+                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#FF6B6B]/15 text-[#FF6B6B]">
+                    WA Perlu Diisi
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="w-full bg-[#FAF5EB] rounded-2xl p-4 mt-4 text-left">
               <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[#636E72] mb-1">
@@ -221,18 +258,30 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
             </div>
 
             <div className="flex gap-2 w-full mt-5">
-              <a
-                href={buildWaLink(
-                  selectedContact.no_wa,
-                  `Halo Kak ${selectedContact.nama_jastiper}, ini dari admin Jastip by Jejun!`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 h-11 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Icon icon="solar:chat-round-line-bold" width={18} height={18} />
-                Chat WA
-              </a>
+              {!isMissingWa(selectedContact.no_wa) ? (
+                <a
+                  href={buildWaLink(
+                    selectedContact.no_wa,
+                    `Halo Kak ${selectedContact.nama_jastiper}, ini dari admin Jastip by Jejun!`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 h-11 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <Icon icon="solar:chat-round-line-bold" width={18} height={18} />
+                  Chat WA
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(selectedContact)}
+                  className="flex-1 h-11 rounded-full bg-[#FF6B6B] hover:bg-[#ff5252] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Icon icon="solar:pen-bold" width={18} height={18} />
+                  Lengkapi Data
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => handleOpenEdit(selectedContact)}

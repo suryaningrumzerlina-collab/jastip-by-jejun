@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { formatRupiah } from '@/lib/utils'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { ProdukFormModal } from './ProdukFormModal'
+import { ProdukBulkUploadModal } from './ProdukBulkUploadModal'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import type { Produk } from '@/types/database'
 
@@ -20,6 +21,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
   const [viewMode, setViewMode] = useState<ViewMode>('card')
 
   const [formOpen, setFormOpen] = useState(false)
+  const [bulkOpen, setBulkOpen] = useState(false)
   const [editingProduk, setEditingProduk] = useState<Produk | null>(null)
 
   const [deletingProduk, setDeletingProduk] = useState<Produk | null>(null)
@@ -166,22 +168,33 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         actionIcon="solar:add-circle-bold"
         onActionClick={handleOpenAdd}
       >
-        {/* Toggle Folder Brand & Switch Layout Card/Tabel */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={viewMode === 'table'}
-            onClick={() => setGroupByBrand((prev) => !prev)}
-            aria-pressed={groupByBrand}
-            className={`px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-              groupByBrand && viewMode === 'card'
-                ? 'bg-white text-[#FF6B6B] shadow-sm'
-                : 'bg-white/75 text-[#636E72] hover:bg-white'
-            }`}
-          >
-            <Icon icon="solar:folder-with-files-bold" width={16} height={16} />
-            <span>Folder Brand</span>
-          </button>
+        {/* Toggle Folder Brand, Import Excel & Switch Layout Card/Tabel */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={viewMode === 'table'}
+              onClick={() => setGroupByBrand((prev) => !prev)}
+              aria-pressed={groupByBrand}
+              className={`px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                groupByBrand && viewMode === 'card'
+                  ? 'bg-white text-[#FF6B6B] shadow-sm'
+                  : 'bg-white/75 text-[#636E72] hover:bg-white'
+              }`}
+            >
+              <Icon icon="solar:folder-with-files-bold" width={16} height={16} />
+              <span>Folder Brand</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="px-3.5 py-1.5 rounded-full bg-white/80 hover:bg-white border border-[#EBDCC7] font-bold text-xs text-[#4ECDC4] flex items-center gap-1.5 cursor-pointer"
+            >
+              <Icon icon="solar:cloud-upload-bold" width={16} height={16} />
+              <span>Import</span>
+            </button>
+          </div>
 
           <div
             role="group"
@@ -342,11 +355,19 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         <div className="space-y-3">{filteredProduk.map(renderProdukCard)}</div>
       )}
 
+      {/* Modals */}
       <ProdukFormModal
         isOpen={formOpen}
         initialData={editingProduk}
         onClose={() => setFormOpen(false)}
         onSaved={handleSaved}
+      />
+
+      <ProdukBulkUploadModal
+        isOpen={bulkOpen}
+        existingProduk={produkList}
+        onClose={() => setBulkOpen(false)}
+        onCompleted={() => window.location.reload()}
       />
 
       <ConfirmModal

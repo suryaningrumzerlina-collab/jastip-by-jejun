@@ -4,8 +4,10 @@ import { useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah, formatTanggalSingkat } from '@/lib/utils'
+import { isAnonymousName, isMissingWa } from '@/lib/bulkUpload'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { PesananFormModal } from './PesananFormModal'
+import { PesananBulkUploadModal } from './PesananBulkUploadModal'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import type {
   Batch,
@@ -55,6 +57,7 @@ export function PesananClient({
   const [viewMode, setViewMode] = useState<ViewMode>('card')
 
   const [formOpen, setFormOpen] = useState(false)
+  const [bulkOpen, setBulkOpen] = useState(false)
   const [editingPesanan, setEditingPesanan] = useState<PesananWithRelations | null>(null)
 
   const [deletingPesanan, setDeletingPesanan] = useState<PesananWithRelations | null>(null)
@@ -131,7 +134,7 @@ export function PesananClient({
 
     const pesan = `Halo Kak ${nama}, kabar baik dari Jastip by Jejun! Barang titipan Kakak:\n\n• ${barang}${varianText} x${item.qty}\n• Total: ${formatRupiah(item.harga_total)}\n\nSudah berhasil kami dapatkan ya! Mohon ditunggu rekap invoice & ongkirnya.`
 
-    if (noWa) {
+    if (noWa && !isMissingWa(noWa)) {
       window.open(buildWaLink(noWa, pesan), '_blank', 'noopener,noreferrer')
     }
 
@@ -192,20 +195,31 @@ export function PesananClient({
           })}
         </div>
 
-        {/* Baris Sort & Switch Layout (Card / Table) */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
-            <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              aria-label="Urutkan pesanan"
-              className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
+        {/* Baris Sort, Import Excel & Switch Layout (Card / Table) */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
+              <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                aria-label="Urutkan pesanan"
+                className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
+              >
+                <option value="waktu_desc">Terbaru</option>
+                <option value="waktu_asc">Terlama</option>
+                <option value="nama_asc">Nama (A–Z)</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="px-3 py-1.5 rounded-full bg-white border border-[#EBDCC7]/70 shadow-xs text-xs font-bold text-[#4ECDC4] hover:bg-[#4ECDC4]/10 flex items-center gap-1.5 cursor-pointer"
             >
-              <option value="waktu_desc">Terbaru</option>
-              <option value="waktu_asc">Terlama</option>
-              <option value="nama_asc">Nama (A–Z)</option>
-            </select>
+              <Icon icon="solar:cloud-upload-bold" width={15} height={15} />
+              <span>Import</span>
+            </button>
           </div>
 
           <div
@@ -258,16 +272,17 @@ export function PesananClient({
           {filteredPesanan.map((item) => {
             const st = STATUS_STYLE[item.status_jastip]
             const isBusy = updatingId === item.id
+            const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
+            const missingWa = isMissingWa(item.pemesan?.no_wa)
 
             return (
               <details
                 key={item.id}
                 className="group bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden"
               >
-                {/* Summary Ringkas (Default Collapsed agar hemat scroll) */}
                 <summary className="list-none cursor-pointer p-4 flex items-center justify-between gap-3 select-none">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-black text-base text-[#2D3436] truncate">
                         {item.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
                       </span>
@@ -279,6 +294,16 @@ export function PesananClient({
                       {item.id_pengiriman && (
                         <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#C3AED6]/30 text-[#2D3436]">
                           Invoice
+                        </span>
+                      )}
+                      {anonName && (
+                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436]">
+                          Nama Perlu Diisi
+                        </span>
+                      )}
+                      {missingWa && (
+                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FF6B6B]/15 text-[#FF6B6B]">
+                          WA Perlu Diisi
                         </span>
                       )}
                     </div>
@@ -301,7 +326,6 @@ export function PesananClient({
                   </div>
                 </summary>
 
-                {/* Detail & Tombol Aksi saat Dibuka */}
                 <div className="px-4 pb-4 pt-2 space-y-3 border-t border-[#EBDCC7]/40 bg-[#FAF5EB]/30">
                   <div className="flex items-center justify-between text-xs font-bold text-[#636E72]">
                     <span>
@@ -387,10 +411,27 @@ export function PesananClient({
               <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
                 {filteredPesanan.map((item) => {
                   const st = STATUS_STYLE[item.status_jastip]
+                  const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
+                  const missingWa = isMissingWa(item.pemesan?.no_wa)
+
                   return (
                     <tr key={item.id} className="hover:bg-[#FAF5EB]/40">
                       <td className="py-3 pl-4 pr-2 whitespace-nowrap">
-                        <p className="font-black">{item.pemesan?.nama_jastiper ?? '-'}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black">
+                            {item.pemesan?.nama_jastiper ?? '-'}
+                          </span>
+                          {anonName && (
+                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436]">
+                              Nama?
+                            </span>
+                          )}
+                          {missingWa && (
+                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-[#FF6B6B]/15 text-[#FF6B6B]">
+                              WA?
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[10px] text-[#636E72]">
                           {formatTanggalSingkat(item.order_time)}
                         </p>
@@ -463,6 +504,15 @@ export function PesananClient({
         produkList={produkList}
         onClose={() => setFormOpen(false)}
         onSaved={handleSaved}
+      />
+
+      <PesananBulkUploadModal
+        isOpen={bulkOpen}
+        batchList={batchList}
+        pemesanList={pemesanList}
+        produkList={produkList}
+        onClose={() => setBulkOpen(false)}
+        onCompleted={() => window.location.reload()}
       />
 
       <ConfirmModal
