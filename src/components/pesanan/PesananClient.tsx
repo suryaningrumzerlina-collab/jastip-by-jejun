@@ -100,11 +100,12 @@ export function PesananClient({
     setFormOpen(true)
   }
 
-  function handleSaved(saved: PesananWithRelations, isEdit: boolean) {
-    if (isEdit) {
-      setPesananList((prev) => prev.map((p) => (p.id === saved.id ? saved : p)))
+    function handleSaved(savedList: PesananWithRelations[], isEdit: boolean) {
+    if (isEdit && savedList[0]) {
+      const updated = savedList[0]
+      setPesananList((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
     } else {
-      setPesananList((prev) => [saved, ...prev])
+      setPesananList((prev) => [...savedList, ...prev])
     }
   }
 
