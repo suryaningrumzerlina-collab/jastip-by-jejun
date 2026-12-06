@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah } from '@/lib/utils'
 import { isMissingWa } from '@/lib/bulkUpload'
 import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
+import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
 import { useDesktopShortcuts } from '@/hooks/useDesktopShortcuts'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { CreateInvoiceModal } from './CreateInvoiceModal'
@@ -59,6 +60,7 @@ export function InvoiceClient({
   pemesanList,
 }: InvoiceClientProps) {
   const supabase = createClient()
+  const { activeBatchId, activeBatch } = useActiveBatch()
 
   const [invoices, setInvoices] = useState<InvoiceWithRelations[]>(initialInvoices)
   const [unbilled, setUnbilled] = useState<PesananWithRelations[]>(initialUnbilled)
@@ -71,9 +73,11 @@ export function InvoiceClient({
   const [loadingPreview, setLoadingPreview] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  // Generate Massal
+  // Generate Massal & Clear Data
   const [bulkGenOpen, setBulkGenOpen] = useState(false)
   const [isBulkGenerating, setIsBulkGenerating] = useState(false)
+  const [clearModalOpen, setClearModalOpen] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [editingInvoice, setEditingInvoice] = useState<InvoiceWithRelations | null>(null)
@@ -93,6 +97,14 @@ export function InvoiceClient({
     onEscape: () => setSelectedInvoiceId(null),
   })
 
+  const batchScopedInvoices = useMemo(
+    () =>
+      activeBatchId === 'semua'
+        ? invoices
+        : invoices.filter((inv) => inv.id_batch === activeBatchId),
+    [invoices, activeBatchId]
+  )
+
   const unbilledByCustomer = useMemo(() => {
     const map = new Map<string, PesananWithRelations[]>()
     for (const item of unbilled) {
@@ -105,7 +117,7 @@ export function InvoiceClient({
 
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return invoices.filter((inv) => {
+    return batchScopedInvoices.filter((inv) => {
       const matchStatus =
         statusFilter === 'semua' || inv.status_pembayaran === statusFilter
       if (!matchStatus) return false
@@ -116,7 +128,7 @@ export function InvoiceClient({
         (inv.resi ?? '').toLowerCase().includes(q)
       )
     })
-  }, [invoices, statusFilter, search])
+  }, [batchScopedInvoices, statusFilter, search])
 
   const selectedInvoice = useMemo(
     () => invoices.find((inv) => inv.id === selectedInvoiceId) ?? null,
@@ -174,7 +186,7 @@ export function InvoiceClient({
     }
   }
 
-    function handleSendInvoiceWa(inv: InvoiceWithRelations) {
+  function handleSendInvoiceWa(inv: InvoiceWithRelations) {
     if (!inv.pemesan?.no_wa || isMissingWa(inv.pemesan.no_wa)) return
 
     const sisa =
@@ -313,6 +325,46 @@ export function InvoiceClient({
     }
   }
 
+  async function handleClearData() {
+    if (batchScopedInvoices.length === 0) {
+      setClearModalOpen(false)
+      return
+    }
+    setIsClearing(true)
+    try {
+      const targetIds = batchScopedInvoices.map((inv) => inv.id)
+
+      // 1. Lepas relasi pesanan agar kembali siap ditagihkan & tidak error FK
+      await supabase
+        .from('pesanan')
+        .update({ id_pengiriman: null })
+        .in('id_pengiriman', targetIds)
+
+      // 2. Hapus invoice pada batch yang sedang dipilih
+      let query = supabase.from('invoice_pengiriman').delete()
+      if (activeBatchId !== 'semua') {
+        query = query.eq('id_batch', activeBatchId)
+      } else {
+        query = query.neq('id', '00000000-0000-0000-0000-000000000000')
+      }
+
+      const { error } = await query
+      if (!error) {
+        setInvoices((prev) =>
+          activeBatchId === 'semua'
+            ? []
+            : prev.filter((inv) => inv.id_batch !== activeBatchId)
+        )
+        setSelectedInvoiceId(null)
+        mutate('invoices')
+        mutate('pesanan')
+      }
+    } finally {
+      setIsClearing(false)
+      setClearModalOpen(false)
+    }
+  }
+
   return (
     <div className="space-y-4">
       <StickyToolbar
@@ -350,16 +402,28 @@ export function InvoiceClient({
             })}
           </div>
 
-          {unbilledByCustomer.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {unbilledByCustomer.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setBulkGenOpen(true)}
+                className="shrink-0 h-8 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Icon icon="solar:bolt-circle-bold" width={16} height={16} />
+                <span>Generate Semua ({unbilledByCustomer.length})</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setBulkGenOpen(true)}
-              className="shrink-0 h-8 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+              disabled={batchScopedInvoices.length === 0}
+              onClick={() => setClearModalOpen(true)}
+              className="shrink-0 h-8 px-3 rounded-full bg-white border border-[#FF6B6B]/30 shadow-xs text-xs font-bold text-[#FF6B6B] hover:bg-[#FF6B6B]/10 flex items-center gap-1 cursor-pointer disabled:opacity-40"
             >
-              <Icon icon="solar:bolt-circle-bold" width={16} height={16} />
-              <span>Generate Semua ({unbilledByCustomer.length} Customer)</span>
+              <Icon icon="solar:trash-bin-trash-bold" width={15} height={15} />
+              <span>Clear</span>
             </button>
-          )}
+          </div>
         </div>
       </StickyToolbar>
 
@@ -763,6 +827,16 @@ export function InvoiceClient({
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeletingInvoice(null)}
+      />
+
+      <ConfirmModal
+        isOpen={clearModalOpen}
+        title="Hapus Semua Invoice?"
+        message={`Seluruh ${batchScopedInvoices.length} invoice pada "${activeBatch?.nama_batch ?? 'Semua Batch'}" akan dihapus permanen, dan pesanan di dalamnya akan kembali siap ditagihkan.`}
+        requireConfirmText={activeBatch?.nama_batch ?? 'HAPUS SEMUA'}
+        isLoading={isClearing}
+        onConfirm={handleClearData}
+        onCancel={() => setClearModalOpen(false)}
       />
     </div>
   )
