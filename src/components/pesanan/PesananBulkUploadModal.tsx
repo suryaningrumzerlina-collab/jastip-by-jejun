@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
-import { hitungFeeSatuan } from '@/lib/feeCalculator'
+import { getDefaultSkemaName, hitungFeeLengkap } from '@/lib/feeCalculator'
 import { useAturanFee } from '@/hooks/useJastipData'
 import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
 import {
   downloadPesananTemplate,
   normalizeBulkWa,
   normalizeStatusJastip,
+  parseBooleanCell,
   parseNumericCell,
   parseOrderTimeCell,
   parseSpreadsheetFile,
@@ -82,7 +83,7 @@ export function PesananBulkUploadModal({
     try {
       const rows = await parseSpreadsheetFile(selectedFile)
       if (rows.length === 0) {
-        setFatalError('File kosong atau header tidak ditemukan. Gunakan template Pesanan.')
+        setFatalError('File kosong atau header tidak ditemukan. Gunakan template Pesanan v2.')
         return
       }
 
@@ -91,7 +92,6 @@ export function PesananBulkUploadModal({
       let newPemesanCount = 0
       let newProdukCount = 0
 
-      // Lookup maps lokal agar tidak membuat duplikat dalam satu kali upload
       const batchByName = new Map(
         batchList.map((b) => [b.nama_batch.trim().toLowerCase(), b.id])
       )
@@ -122,10 +122,10 @@ export function PesananBulkUploadModal({
         produkByKey.set(key, prod)
       }
 
-      // Eksekusi baris demi baris (jika 1 baris error, baris lain tetap diproses)
       for (const row of rows) {
         const d = row.data
-        const previewLabel = `${d.nama_jastiper || 'Anonymous'} — ${d.nama_barang || '(Tanpa Barang)'}`
+        const rawCustomerName = (d.nama_customer || d.nama_jastiper || '').trim()
+        const previewLabel = `${rawCustomerName || 'Anonymous'} — ${d.nama_barang || '(Tanpa Barang)'}`
 
         try {
           const namaBarang = d.nama_barang?.trim() ?? ''
@@ -145,13 +145,16 @@ export function PesananBulkUploadModal({
           }
           const hargaSatuan = parsedHarga ?? 0
 
+          const parsedDiskon = Math.max(0, parseNumericCell(d.diskon) ?? 0)
+          const nett = parseBooleanCell(d.nett)
+          const nettFee = nett ? Math.max(0, parseNumericCell(d.nett_fee) ?? 0) : 0
+
           // 1. Tentukan Batch
           const resolvedBatchId = d.nama_batch
             ? batchByName.get(d.nama_batch.trim().toLowerCase()) ?? defaultBatchId
             : defaultBatchId
 
-          // 2. Resolve atau Insert Pemesan
-          const rawName = d.nama_jastiper?.trim() ?? ''
+          // 2. Resolve atau Insert Customer
           const normalizedWa = normalizeBulkWa(d.no_wa)
           const alamat = d.alamat?.trim() || null
 
@@ -159,12 +162,12 @@ export function PesananBulkUploadModal({
           if (normalizedWa !== '-') {
             pemesanObj = pemesanByWa.get(normalizedWa)
           }
-          if (!pemesanObj && rawName) {
-            pemesanObj = pemesanByName.get(rawName.toLowerCase())
+          if (!pemesanObj && rawCustomerName) {
+            pemesanObj = pemesanByName.get(rawCustomerName.toLowerCase())
           }
 
           if (!pemesanObj) {
-            let finalName = rawName
+            let finalName = rawCustomerName
             if (!finalName) {
               maxAnonNumber += 1
               finalName = `Anonymous ${maxAnonNumber}`
@@ -180,7 +183,7 @@ export function PesananBulkUploadModal({
               .select()
               .single()
 
-            if (pemesanErr) throw new Error(`Gagal buat pemesan: ${pemesanErr.message}`)
+            if (pemesanErr) throw new Error(`Gagal buat customer: ${pemesanErr.message}`)
             pemesanObj = createdPemesan as Pemesan
             newPemesanCount += 1
 
@@ -190,7 +193,7 @@ export function PesananBulkUploadModal({
             pemesanByName.set(pemesanObj.nama_jastiper.toLowerCase(), pemesanObj)
           }
 
-          // 3. Resolve atau Insert Produk (+ update JSONB varian jika belum ada)
+          // 3. Resolve atau Insert Produk
           const brand = d.brand?.trim() || null
           const tipeBarang = d.tipe_barang?.trim() || 'Reguler'
           const varianNama = d.varian?.trim() || ''
@@ -206,6 +209,8 @@ export function PesananBulkUploadModal({
                 nama_barang: namaBarang,
                 tipe_barang: tipeBarang,
                 harga_dasar: hargaSatuan,
+                nett,
+                nett_fee: nettFee,
                 id_batch: resolvedBatchId,
                 varian: varianNama ? [{ nama: varianNama, harga: hargaSatuan }] : [],
               })
@@ -236,13 +241,18 @@ export function PesananBulkUploadModal({
             }
           }
 
-          // 4. Hitung Fee Otomatis & Insert Pesanan
-          const { totalFeeSatuan } = hitungFeeSatuan(
+          // 4. Hitung Fee Lengkap (Diskon -> Nett / Range Harga -> Extra Tipe)
+          const skemaDefault = getDefaultSkemaName(resolvedBatchId, aturanFeeList)
+          const calc = hitungFeeLengkap({
             hargaSatuan,
-            produkObj.tipe_barang || tipeBarang,
-            resolvedBatchId,
-            aturanFeeList
-          )
+            diskonSatuan: parsedDiskon,
+            tipeBarang: produkObj.tipe_barang || tipeBarang,
+            idBatch: resolvedBatchId,
+            namaSkema: skemaDefault,
+            nett,
+            nettFee,
+            aturanList: aturanFeeList,
+          })
 
           const { error: pesananErr } = await supabase.from('pesanan').insert({
             id_batch: resolvedBatchId,
@@ -251,7 +261,12 @@ export function PesananBulkUploadModal({
             varian_dipilih: varianNama || null,
             qty,
             harga_satuan: hargaSatuan,
-            fee_satuan: totalFeeSatuan,
+            fee_satuan: calc.totalFeeAdminSatuan,
+            nett,
+            nett_fee: nettFee,
+            nama_skema_fee: skemaDefault,
+            extra_fee_satuan: calc.totalExtraFee,
+            diskon_satuan: parsedDiskon,
             status_jastip: normalizeStatusJastip(d.status_jastip),
             catatan: d.catatan?.trim() || null,
             order_time: parseOrderTimeCell(d.order_time),
@@ -322,7 +337,7 @@ export function PesananBulkUploadModal({
       <div className="space-y-4">
         <div className="bg-[#FAF5EB] rounded-2xl p-4 border border-[#EBDCC7]/70 flex items-center justify-between gap-3">
           <p className="text-xs font-bold text-[#636E72]">
-            Otomatis menambah Pemesan, Produk/Varian, dan menghitung Fee sesuai batch berjalan.
+            Gunakan template v2 (mendukung diskon, nett, nett_fee, &amp; order_konfirmasi).
           </p>
           <button
             type="button"
@@ -377,7 +392,7 @@ export function PesananBulkUploadModal({
                 Gagal: {summary.errors.length} baris
               </div>
               <div className="bg-white rounded-xl p-2.5 text-[#2D3436]">
-                +{summary.newPemesanCount} Pemesan baru
+                +{summary.newPemesanCount} Customer baru
               </div>
               <div className="bg-white rounded-xl p-2.5 text-[#2D3436]">
                 +{summary.newProdukCount} Produk baru

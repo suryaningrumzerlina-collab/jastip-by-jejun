@@ -112,7 +112,7 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
     <div className="space-y-4">
       <StickyToolbar
         eyebrow="Buku Kontak"
-        title="Kontak Jastiper"
+        title="Kontak Customer"
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Cari nama, nomor WA, atau alamat..."
@@ -143,7 +143,7 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
       {contactGroups.length === 0 ? (
         <div className="bg-white rounded-[2rem] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/50">
           <p className="font-bold text-sm text-[#636E72]">
-            {search ? 'Kontak tidak ditemukan.' : 'Belum ada kontak jastiper tersimpan.'}
+            {search ? 'Kontak tidak ditemukan.' : 'Belum ada kontak customer tersimpan.'}
           </p>
         </div>
       ) : (
@@ -205,7 +205,7 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
         </div>
       )}
 
-      {/* Modal Detail Kartu Jastiper */}
+      {/* Modal Detail Kartu Customer */}
       {selectedContact && (
         <dialog
           ref={detailDialogRef}

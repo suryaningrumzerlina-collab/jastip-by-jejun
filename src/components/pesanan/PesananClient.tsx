@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah, formatTanggalSingkat } from '@/lib/utils'
+import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
 import { isAnonymousName, isMissingWa } from '@/lib/bulkUpload'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { PesananFormModal } from './PesananFormModal'
@@ -30,15 +31,15 @@ type ViewMode = 'card' | 'table'
 const FILTER_CHIPS: { value: StatusJastip | 'semua'; label: string }[] = [
   { value: 'semua', label: 'Semua' },
   { value: 'tercatat', label: 'Tercatat' },
+  { value: 'order_konfirmasi', label: 'Order / Konfirmasi' },
   { value: 'dapat_barang', label: 'Dapat Barang' },
-  { value: 'terkonfirmasi', label: 'Terkonfirmasi' },
   { value: 'kosong_batal', label: 'Kosong/Batal' },
 ]
 
 const STATUS_STYLE: Record<StatusJastip, { label: string; badge: string }> = {
   tercatat: { label: 'Tercatat', badge: 'text-[#636E72] bg-[#F0E6D6]' },
-  dapat_barang: { label: 'Dapat Barang', badge: 'text-[#2D3436] bg-[#FFE66D]' },
-  terkonfirmasi: { label: 'Terkonfirmasi', badge: 'text-white bg-[#4ECDC4]' },
+  order_konfirmasi: { label: 'Order / Konfirmasi', badge: 'text-[#2D3436] bg-[#C3AED6]/45' },
+  dapat_barang: { label: 'Dapat Barang', badge: 'text-white bg-[#4ECDC4]' },
   kosong_batal: { label: 'Kosong/Batal', badge: 'text-white bg-[#FF6B6B]' },
 }
 
@@ -100,7 +101,7 @@ export function PesananClient({
     setFormOpen(true)
   }
 
-    function handleSaved(savedList: PesananWithRelations[], isEdit: boolean) {
+  function handleSaved(savedList: PesananWithRelations[], isEdit: boolean) {
     if (isEdit && savedList[0]) {
       const updated = savedList[0]
       setPesananList((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
@@ -127,21 +128,26 @@ export function PesananClient({
     }
   }
 
-  async function handleConfirmWa(item: PesananWithRelations) {
-    const nama = item.pemesan?.nama_jastiper ?? 'Kak'
+  function handleContactWa(item: PesananWithRelations) {
     const noWa = item.pemesan?.no_wa
+    if (!noWa || isMissingWa(noWa)) return
+
+    const nama = item.pemesan?.nama_jastiper ?? 'Kak'
     const barang = item.produk?.nama_barang ?? 'barang pesanan'
     const varianText = item.varian_dipilih ? ` (${item.varian_dipilih})` : ''
+    const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
 
-    const pesan = `Halo Kak ${nama}, kabar baik dari Jastip by Jejun! Barang titipan Kakak:\n\n• ${barang}${varianText} x${item.qty}\n• Total: ${formatRupiah(item.harga_total)}\n\nSudah berhasil kami dapatkan ya! Mohon ditunggu rekap invoice & ongkirnya.`
-
-    if (noWa && !isMissingWa(noWa)) {
-      window.open(buildWaLink(noWa, pesan), '_blank', 'noopener,noreferrer')
+    let infoStatus = 'sedang kami proses ya.'
+    if (item.status_jastip === 'dapat_barang') {
+      infoStatus = 'sudah berhasil kami dapatkan ya! Mohon ditunggu rekap invoice & ongkirnya.'
+    } else if (item.status_jastip === 'order_konfirmasi') {
+      infoStatus = 'sedang dalam proses pemesanan/konfirmasi ketersediaan ke pihak brand ya.'
+    } else if (item.status_jastip === 'kosong_batal') {
+      infoStatus = 'mohon maaf stoknya sedang kosong/batal.'
     }
 
-    if (item.status_jastip !== 'terkonfirmasi') {
-      await handleQuickStatus(item, 'terkonfirmasi')
-    }
+    const pesan = `Halo Kak ${nama}, info dari Jastip by Jejun untuk pesanan:\n\n• ${barang}${varianText} x${item.qty}\n• Subtotal: ${formatRupiah(subtotalTagihan)}\n\nStatus saat ini: ${infoStatus}`
+    window.open(buildWaLink(noWa, pesan), '_blank', 'noopener,noreferrer')
   }
 
   async function handleConfirmDelete() {
@@ -169,7 +175,7 @@ export function PesananClient({
         title="Daftar Pesanan"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Cari nama jastiper atau barang..."
+        searchPlaceholder="Cari nama customer atau barang..."
         actionLabel="Catat"
         actionIcon="solar:add-circle-bold"
         onActionClick={handleOpenAdd}
@@ -199,22 +205,20 @@ export function PesananClient({
           })}
         </div>
 
-        {/* Baris Sort, Import Excel & Switch Layout (Card / Table) */}
+        {/* Baris Sort & Switch Layout */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
-              <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                aria-label="Urutkan pesanan"
-                className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
-              >
-                <option value="waktu_desc">Terbaru</option>
-                <option value="waktu_asc">Terlama</option>
-                <option value="nama_asc">Nama (A–Z)</option>
-              </select>
-            </div>
+          <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
+            <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              aria-label="Urutkan pesanan"
+              className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
+            >
+              <option value="waktu_desc">Terbaru</option>
+              <option value="waktu_asc">Terlama</option>
+              <option value="nama_asc">Nama (A–Z)</option>
+            </select>
           </div>
 
           <div
@@ -226,7 +230,6 @@ export function PesananClient({
               type="button"
               onClick={() => setViewMode('card')}
               aria-pressed={viewMode === 'card'}
-              aria-label="Tampilan kartu"
               className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
                 viewMode === 'card'
                   ? 'bg-[#4ECDC4]/15 text-[#4ECDC4]'
@@ -240,7 +243,6 @@ export function PesananClient({
               type="button"
               onClick={() => setViewMode('table')}
               aria-pressed={viewMode === 'table'}
-              aria-label="Tampilan tabel"
               className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
                 viewMode === 'table'
                   ? 'bg-[#4ECDC4]/15 text-[#4ECDC4]'
@@ -262,13 +264,13 @@ export function PesananClient({
           </p>
         </div>
       ) : viewMode === 'card' ? (
-        /* TAMPILAN COLLAPSIBLE CARD */
         <div className="space-y-3">
           {filteredPesanan.map((item) => {
-            const st = STATUS_STYLE[item.status_jastip]
+            const st = STATUS_STYLE[item.status_jastip] ?? STATUS_STYLE.tercatat
             const isBusy = updatingId === item.id
             const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
             const missingWa = isMissingWa(item.pemesan?.no_wa)
+            const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
 
             return (
               <details
@@ -291,6 +293,11 @@ export function PesananClient({
                           Invoice
                         </span>
                       )}
+                      {item.nett && (
+                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FAF5EB] border border-[#EBDCC7] text-[#636E72]">
+                          Nett
+                        </span>
+                      )}
                       {anonName && (
                         <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436]">
                           Nama Perlu Diisi
@@ -310,7 +317,7 @@ export function PesananClient({
 
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="font-black text-sm text-[#2D3436]">
-                      {formatRupiah(item.harga_total)}
+                      {formatRupiah(subtotalTagihan)}
                     </span>
                     <Icon
                       icon="solar:alt-arrow-down-bold"
@@ -322,12 +329,16 @@ export function PesananClient({
                 </summary>
 
                 <div className="px-4 pb-4 pt-2 space-y-3 border-t border-[#EBDCC7]/40 bg-[#FAF5EB]/30">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#636E72]">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#636E72] flex-wrap gap-1">
                     <span>
                       {formatTanggalSingkat(item.order_time)}
                       {item.batch ? ` • ${item.batch.nama_batch}` : ''}
                     </span>
-                    <span>@{formatRupiah(item.harga_satuan)}</span>
+                    <span>
+                      Barang @{formatRupiah(item.harga_satuan)}
+                      {item.diskon_satuan > 0 ? ` (-${formatRupiah(item.diskon_satuan)})` : ''}
+                      {item.fee_total > 0 ? ` • Fee ${formatRupiah(item.fee_total)}` : ''}
+                    </span>
                   </div>
 
                   {item.catatan && (
@@ -336,30 +347,41 @@ export function PesananClient({
                     </p>
                   )}
 
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {item.status_jastip === 'tercatat' && (
+                  <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {(item.status_jastip === 'tercatat' ||
+                        item.status_jastip === 'order_konfirmasi') && (
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleQuickStatus(item, 'dapat_barang')}
-                          className="h-9 px-3.5 rounded-full bg-[#FFE66D] hover:bg-[#ffd93d] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          className="h-9 px-3 rounded-full bg-[#FFE66D] hover:bg-[#ffd93d] text-[#2D3436] font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
-                          <Icon icon="solar:check-circle-bold" width={16} height={16} />
+                          <Icon icon="solar:check-circle-bold" width={15} height={15} />
                           Dapat Barang
                         </button>
                       )}
 
-                      {(item.status_jastip === 'dapat_barang' ||
-                        item.status_jastip === 'terkonfirmasi') && (
+                      {item.status_jastip === 'tercatat' && (
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleConfirmWa(item)}
-                          className="h-9 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          onClick={() => handleQuickStatus(item, 'order_konfirmasi')}
+                          className="h-9 px-3 rounded-full bg-[#C3AED6]/40 hover:bg-[#C3AED6]/60 text-[#2D3436] font-bold text-xs cursor-pointer disabled:opacity-50"
                         >
-                          <Icon icon="solar:chat-round-check-bold" width={16} height={16} />
-                          {item.status_jastip === 'terkonfirmasi' ? 'WA Lagi' : 'Konfirmasi WA'}
+                          Order/Konf.
+                        </button>
+                      )}
+
+                      {/* Tombol WA tersedia di SEMUA status */}
+                      {!missingWa && (
+                        <button
+                          type="button"
+                          onClick={() => handleContactWa(item)}
+                          className="h-9 px-3 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                        >
+                          <Icon icon="solar:chat-round-line-bold" width={15} height={15} />
+                          WA
                         </button>
                       )}
                     </div>
@@ -389,25 +411,25 @@ export function PesananClient({
           })}
         </div>
       ) : (
-        /* TAMPILAN TABEL */
         <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#FAF5EB]/80 border-b border-[#EBDCC7] text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
-                  <th className="py-3 pl-4 pr-2">Pemesan</th>
+                  <th className="py-3 pl-4 pr-2">Customer</th>
                   <th className="py-3 px-2">Barang</th>
                   <th className="py-3 px-2 text-center">Qty</th>
-                  <th className="py-3 px-2 text-right">Total</th>
+                  <th className="py-3 px-2 text-right">Subtotal</th>
                   <th className="py-3 px-2">Status</th>
                   <th className="py-3 pl-2 pr-4 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
                 {filteredPesanan.map((item) => {
-                  const st = STATUS_STYLE[item.status_jastip]
+                  const st = STATUS_STYLE[item.status_jastip] ?? STATUS_STYLE.tercatat
                   const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
                   const missingWa = isMissingWa(item.pemesan?.no_wa)
+                  const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
 
                   return (
                     <tr key={item.id} className="hover:bg-[#FAF5EB]/40">
@@ -441,7 +463,7 @@ export function PesananClient({
                       </td>
                       <td className="py-3 px-2 text-center">{item.qty}</td>
                       <td className="py-3 px-2 text-right whitespace-nowrap font-black">
-                        {formatRupiah(item.harga_total)}
+                        {formatRupiah(subtotalTagihan)}
                       </td>
                       <td className="py-3 px-2 whitespace-nowrap">
                         <span
@@ -452,15 +474,14 @@ export function PesananClient({
                       </td>
                       <td className="py-3 pl-2 pr-4 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1">
-                          {(item.status_jastip === 'dapat_barang' ||
-                            item.status_jastip === 'terkonfirmasi') && (
+                          {!missingWa && (
                             <button
                               type="button"
-                              onClick={() => handleConfirmWa(item)}
-                              aria-label="Konfirmasi WA"
+                              onClick={() => handleContactWa(item)}
+                              aria-label="Hubungi WA"
                               className="w-8 h-8 rounded-full bg-[#4ECDC4]/15 text-[#4ECDC4] hover:bg-[#4ECDC4] hover:text-white flex items-center justify-center cursor-pointer"
                             >
-                              <Icon icon="solar:chat-round-check-bold" width={15} height={15} />
+                              <Icon icon="solar:chat-round-line-bold" width={15} height={15} />
                             </button>
                           )}
                           <button

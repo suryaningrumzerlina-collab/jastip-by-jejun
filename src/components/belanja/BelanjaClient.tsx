@@ -191,20 +191,25 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
                 key={item.id}
                 className="flex items-center justify-between gap-3 bg-[#FAF5EB]/70 rounded-2xl p-3.5"
               >
-                <div className="min-w-0">
-                  <p className="font-black text-sm text-[#2D3436] truncate">
-                    {item.pemesan?.nama_jastiper ?? 'Tanpa Nama'}{' '}
-                    <span className="text-[#FF6B6B]">(&times;{item.qty})</span>
-                  </p>
-                  <p className="text-xs font-bold text-[#636E72]">
-                    {formatRupiah(item.harga_total)}
-                  </p>
-                  {item.catatan && (
-                    <p className="text-[11px] font-bold text-[#636E72] mt-1 italic">
-                      &ldquo;{item.catatan}&rdquo;
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span className="shrink-0 mt-0.5 min-w-7 h-6 px-2 rounded-full bg-[#FF6B6B] text-white font-black text-xs flex items-center justify-center shadow-xs">
+                    {item.qty}x
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-black text-sm text-[#2D3436] truncate">
+                      {item.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
                     </p>
-                  )}
+                    <p className="text-xs font-bold text-[#636E72]">
+                      {formatRupiah(item.harga_total)}
+                    </p>
+                    {item.catatan && (
+                      <p className="text-[11px] font-bold text-[#636E72] mt-1 italic">
+                        &ldquo;{item.catatan}&rdquo;
+                      </p>
+                    )}
+                  </div>
                 </div>
+
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button

@@ -1,8 +1,9 @@
 export type StatusBatch = 'aktif' | 'selesai'
-export type StatusJastip = 'tercatat' | 'dapat_barang' | 'terkonfirmasi' | 'kosong_batal'
+export type StatusJastip = 'tercatat' | 'order_konfirmasi' | 'dapat_barang' | 'kosong_batal'
 export type StatusPembayaran = 'belum_lunas' | 'dp' | 'lunas'
 export type StatusPengiriman = 'pengemasan' | 'dalam_pengiriman' | 'selesai'
-export type KategoriFee = 'harga' | 'extra_tipe'
+export type KategoriFee = 'harga' | 'extra_tipe' | 'extra_manual' | 'diskon'
+export type TipeNilaiFee = 'fixed' | 'percent'
 
 export interface VarianProduk {
   nama: string
@@ -21,6 +22,9 @@ export interface AturanFee {
   id: string
   id_batch: string
   kategori: KategoriFee
+  nama_skema: string
+  is_default: boolean
+  tipe_nilai: TipeNilaiFee
   label: string
   min_harga: number
   max_harga: number | null
@@ -46,6 +50,9 @@ export interface Produk {
   varian: VarianProduk[]
   tipe_barang: string
   id_batch: string | null
+  nett: boolean
+  nett_fee: number
+  extra_fee_ids: string[]
   created_at: string
 }
 
@@ -56,6 +63,8 @@ export interface InvoicePengiriman {
   id_pemesan: string
   harga_bundle: number
   total_fee: number
+  diskon_invoice: number
+  catatan_diskon: string | null
   jasa_pengiriman: string | null
   ongkir: number
   harga_total: number
@@ -79,6 +88,11 @@ export interface Pesanan {
   harga_total: number
   fee_satuan: number
   fee_total: number
+  nett: boolean
+  nett_fee: number
+  nama_skema_fee: string
+  extra_fee_satuan: number
+  diskon_satuan: number
   status_jastip: StatusJastip
   catatan: string | null
   order_time: string
@@ -86,7 +100,10 @@ export interface Pesanan {
 
 export interface PesananWithRelations extends Pesanan {
   pemesan: Pick<Pemesan, 'id' | 'nama_jastiper' | 'no_wa'> | null
-  produk: Pick<Produk, 'id' | 'nama_barang' | 'brand' | 'tipe_barang'> | null
+  produk: Pick<
+    Produk,
+    'id' | 'nama_barang' | 'brand' | 'tipe_barang' | 'nett' | 'nett_fee' | 'extra_fee_ids'
+  > | null
   batch: Pick<Batch, 'id' | 'nama_batch'> | null
 }
 
@@ -94,7 +111,17 @@ export interface InvoiceWithRelations extends InvoicePengiriman {
   pemesan: Pick<Pemesan, 'id' | 'nama_jastiper' | 'no_wa' | 'alamat'> | null
   pesanan?: (Pick<
     Pesanan,
-    'id' | 'varian_dipilih' | 'qty' | 'harga_satuan' | 'harga_total' | 'fee_satuan' | 'fee_total'
+    | 'id'
+    | 'varian_dipilih'
+    | 'qty'
+    | 'harga_satuan'
+    | 'harga_total'
+    | 'fee_satuan'
+    | 'fee_total'
+    | 'nett'
+    | 'nett_fee'
+    | 'extra_fee_satuan'
+    | 'diskon_satuan'
   > & {
     produk: Pick<Produk, 'nama_barang' | 'brand' | 'tipe_barang'> | null
   })[]

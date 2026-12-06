@@ -2,6 +2,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { createClient } from '@/lib/supabase/client'
 import { formatRupiah } from '@/lib/utils'
+import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
 import type { InvoiceWithRelations, PesananWithRelations } from '@/types/database'
 
 export async function generateAndUploadInvoicePdf(
@@ -9,12 +10,12 @@ export async function generateAndUploadInvoicePdf(
   items: PesananWithRelations[]
 ): Promise<string> {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
-  const nama = invoice.pemesan?.nama_jastiper ?? 'Jastiper'
+  const nama = invoice.pemesan?.nama_jastiper ?? 'Customer'
 
   // Header Brand
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(20)
-  doc.setTextColor(255, 107, 107) // Coral
+  doc.setTextColor(255, 107, 107)
   doc.text('Jastip by Jejun', 14, 20)
 
   doc.setFontSize(10)
@@ -35,39 +36,58 @@ export async function generateAndUploadInvoicePdf(
   doc.setTextColor(45, 52, 54)
   doc.text(`Status: ${statusLabel}`, 196, 20, { align: 'right' })
 
-  // Info Pemesan
+  // Info Customer
   doc.setFontSize(10)
   doc.text(`Kepada: ${nama}`, 14, 42)
   doc.setFont('helvetica', 'normal')
-  doc.text(`WA: +${invoice.pemesan?.no_wa ?? '-'}`, 14, 47)
+  doc.text(
+    `WA: ${invoice.pemesan?.no_wa && invoice.pemesan.no_wa !== '-' ? `+${invoice.pemesan.no_wa}` : '-'}`,
+    14,
+    47
+  )
   if (invoice.pemesan?.alamat) {
     const alamatLines = doc.splitTextToSize(`Alamat: ${invoice.pemesan.alamat}`, 120)
     doc.text(alamatLines, 14, 52)
   }
 
-  // Tabel Item
+  // Tabel Item (Harga sudah termasuk fee per item)
+    // Tabel Item: Barang | Qty | Harga | Fee | Subtotal
   autoTable(doc, {
     startY: 64,
-    head: [['Barang', 'Varian', 'Qty', 'Harga', 'Subtotal']],
-    body: items.map((item) => [
-      item.produk?.nama_barang ?? 'Produk',
-      item.varian_dipilih ?? '-',
-      String(item.qty),
-      formatRupiah(item.harga_satuan),
-      formatRupiah(item.harga_total),
-    ]),
+    head: [['Barang', 'Qty', 'Harga', 'Fee', 'Subtotal']],
+    body: items.map((item) => {
+      const namaBarang = item.produk?.nama_barang ?? 'Produk'
+      const labelBarang = item.varian_dipilih
+        ? `${namaBarang} (${item.varian_dipilih})`
+        : namaBarang
+      const hargaNetto = Math.max(0, item.harga_satuan - (item.diskon_satuan ?? 0))
+      const feeTampil = item.nett
+        ? (item.extra_fee_satuan ?? 0)
+        : (item.fee_satuan ?? 0)
+      const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
+
+      return [
+        labelBarang,
+        String(item.qty),
+        formatRupiah(hargaNetto),
+        feeTampil > 0 ? formatRupiah(feeTampil) : '-',
+        formatRupiah(subtotalTagihan),
+      ]
+    }),
     headStyles: { fillColor: [255, 107, 107], textColor: 255, fontStyle: 'bold' },
     styles: { fontSize: 9, cellPadding: 3 },
     columnStyles: {
-      2: { halign: 'center' },
+      1: { halign: 'center' },
+      2: { halign: 'right' },
       3: { halign: 'right' },
       4: { halign: 'right', fontStyle: 'bold' },
     },
   })
 
-  // Ringkasan Total
-  const finalY =
+  // Ringkasan Total (Tanpa Baris Total Fee Terpisah)
+  let cursorY =
     ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 100) + 10
+
   const sisa =
     invoice.status_pembayaran === 'lunas'
       ? 0
@@ -75,32 +95,49 @@ export async function generateAndUploadInvoicePdf(
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10)
-  doc.text(`Subtotal Barang: ${formatRupiah(invoice.harga_bundle)}`, 196, finalY, { align: 'right' })
-  doc.text(`Fee Jastip: ${formatRupiah(invoice.total_fee ?? 0)}`, 196, finalY + 5, { align: 'right' })
+  doc.setTextColor(45, 52, 54)
+  doc.text(`Subtotal: ${formatRupiah(invoice.harga_bundle)}`, 196, cursorY, { align: 'right' })
+  cursorY += 6
+
+  if (invoice.diskon_invoice > 0) {
+    doc.setTextColor(255, 107, 107)
+    doc.text(
+      `Diskon${invoice.catatan_diskon ? ` (${invoice.catatan_diskon})` : ''}: - ${formatRupiah(invoice.diskon_invoice)}`,
+      196,
+      cursorY,
+      { align: 'right' }
+    )
+    doc.setTextColor(45, 52, 54)
+    cursorY += 6
+  }
+
   doc.text(
     `Ongkir (${invoice.jasa_pengiriman || 'Kurir'}): ${formatRupiah(invoice.ongkir)}`,
     196,
-    finalY + 11,
+    cursorY,
     { align: 'right' }
   )
+  cursorY += 7
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(12)
-  doc.text(`Total Tagihan: ${formatRupiah(invoice.harga_total)}`, 196, finalY + 13, {
+  doc.text(`Total Tagihan: ${formatRupiah(invoice.harga_total)}`, 196, cursorY, {
     align: 'right',
   })
+  cursorY += 6
 
   if (invoice.nominal_dp > 0) {
     doc.setFontSize(10)
     doc.setTextColor(78, 205, 196)
-    doc.text(`DP Masuk: - ${formatRupiah(invoice.nominal_dp)}`, 196, finalY + 19, {
+    doc.text(`DP Masuk: - ${formatRupiah(invoice.nominal_dp)}`, 196, cursorY, {
       align: 'right',
     })
+    cursorY += 7
   }
 
   doc.setFontSize(12)
   doc.setTextColor(255, 107, 107)
-  doc.text(`Sisa Bayar: ${formatRupiah(sisa)}`, 196, finalY + 26, { align: 'right' })
+  doc.text(`Sisa Bayar: ${formatRupiah(sisa)}`, 196, cursorY, { align: 'right' })
 
   // Upload ke Supabase Storage
   const pdfBlob = doc.output('blob')

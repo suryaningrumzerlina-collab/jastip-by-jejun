@@ -3,8 +3,10 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Icon } from '@iconify/react'
+import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah } from '@/lib/utils'
+import { isMissingWa } from '@/lib/bulkUpload'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { CreateInvoiceModal } from './CreateInvoiceModal'
 import { EditInvoiceModal } from './EditInvoiceModal'
@@ -23,15 +25,20 @@ interface InvoiceClientProps {
   pemesanList: Pemesan[]
 }
 
-type InvoiceSort = 'nomor_desc' | 'nomor_asc' | 'nama_asc'
+const FILTER_CHIPS: { value: StatusPembayaran | 'semua'; label: string }[] = [
+  { value: 'semua', label: 'Semua' },
+  { value: 'belum_lunas', label: 'Belum Lunas' },
+  { value: 'dp', label: 'DP' },
+  { value: 'lunas', label: 'Lunas' },
+]
 
-const BAYAR_BADGE: Record<StatusPembayaran, { label: string; style: string }> = {
-  belum_lunas: { label: 'Belum Lunas', style: 'bg-[#FF6B6B] text-white' },
-  dp: { label: 'DP', style: 'bg-[#FFE66D] text-[#2D3436]' },
-  lunas: { label: 'Lunas', style: 'bg-[#4ECDC4] text-white' },
+const BAYAR_STYLE: Record<StatusPembayaran, { label: string; badge: string }> = {
+  belum_lunas: { label: 'Belum Lunas', badge: 'bg-[#FF6B6B] text-white' },
+  dp: { label: 'DP Masuk', badge: 'bg-[#FFE66D] text-[#2D3436]' },
+  lunas: { label: 'Lunas', badge: 'bg-[#4ECDC4] text-white' },
 }
 
-const KIRIM_BADGE: Record<StatusPengiriman, string> = {
+const KIRIM_LABEL: Record<StatusPengiriman, string> = {
   pengemasan: 'Pengemasan',
   dalam_pengiriman: 'Dikirim',
   selesai: 'Selesai',
@@ -46,19 +53,19 @@ export function InvoiceClient({
 
   const [invoices, setInvoices] = useState<InvoiceWithRelations[]>(initialInvoices)
   const [unbilled, setUnbilled] = useState<PesananWithRelations[]>(initialUnbilled)
-  const [filterBayar, setFilterBayar] = useState<StatusPembayaran | 'semua'>('semua')
+  const [statusFilter, setStatusFilter] = useState<StatusPembayaran | 'semua'>('semua')
   const [search, setSearch] = useState('')
-  const [sortBy, setSortBy] = useState<InvoiceSort>('nomor_desc')
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [editingInv, setEditingInv] = useState<InvoiceWithRelations | null>(null)
-  const [deletingInv, setDeletingInv] = useState<InvoiceWithRelations | null>(null)
+  const [editingInvoice, setEditingInvoice] = useState<InvoiceWithRelations | null>(null)
+  const [deletingInvoice, setDeletingInvoice] = useState<InvoiceWithRelations | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const filtered = invoices.filter((inv) => {
-      const matchStatus = filterBayar === 'semua' || inv.status_pembayaran === filterBayar
+    return invoices.filter((inv) => {
+      const matchStatus =
+        statusFilter === 'semua' || inv.status_pembayaran === statusFilter
       if (!matchStatus) return false
       if (!q) return true
       return (
@@ -67,24 +74,13 @@ export function InvoiceClient({
         (inv.resi ?? '').toLowerCase().includes(q)
       )
     })
+  }, [invoices, statusFilter, search])
 
-    return [...filtered].sort((a, b) => {
-      if (sortBy === 'nama_asc') {
-        return (a.pemesan?.nama_jastiper ?? '').localeCompare(
-          b.pemesan?.nama_jastiper ?? '',
-          'id'
-        )
-      }
-      if (sortBy === 'nomor_asc') {
-        return a.nomor_invoice.localeCompare(b.nomor_invoice)
-      }
-      return b.nomor_invoice.localeCompare(a.nomor_invoice)
-    })
-  }, [invoices, filterBayar, search, sortBy])
-
-  function handleCreated(newInv: InvoiceWithRelations, bundledIds: string[]) {
-    setInvoices((prev) => [newInv, ...prev])
+  function handleCreated(created: InvoiceWithRelations, bundledIds: string[]) {
+    setInvoices((prev) => [created, ...prev])
     setUnbilled((prev) => prev.filter((p) => !bundledIds.includes(p.id)))
+    mutate('invoices')
+    mutate('pesanan')
   }
 
   function handleUpdated(updated: InvoiceWithRelations) {
@@ -92,185 +88,201 @@ export function InvoiceClient({
   }
 
   async function handleConfirmDelete() {
-    if (!deletingInv) return
+    if (!deletingInvoice) return
     setIsDeleting(true)
     try {
+      await supabase
+        .from('pesanan')
+        .update({ id_pengiriman: null })
+        .eq('id_pengiriman', deletingInvoice.id)
+
       const { error } = await supabase
         .from('invoice_pengiriman')
         .delete()
-        .eq('id', deletingInv.id)
+        .eq('id', deletingInvoice.id)
 
       if (!error) {
-        setInvoices((prev) => prev.filter((inv) => inv.id !== deletingInv.id))
+        setInvoices((prev) => prev.filter((inv) => inv.id !== deletingInvoice.id))
+        mutate('invoices')
+        mutate('pesanan')
       }
     } finally {
       setIsDeleting(false)
-      setDeletingInv(null)
+      setDeletingInvoice(null)
     }
-  }
-
-  function buildInvoiceWaUrl(inv: InvoiceWithRelations) {
-    const nama = inv.pemesan?.nama_jastiper ?? 'Kak'
-    const noWa = inv.pemesan?.no_wa ?? ''
-    const sisa =
-      inv.status_pembayaran === 'lunas'
-        ? 0
-        : Math.max(0, inv.harga_total - inv.nominal_dp)
-
-    const lines = [
-      `Halo Kak ${nama}, berikut info invoice Jastip by Jejun:`,
-      ``,
-      `No. Invoice: ${inv.nomor_invoice}`,
-      `Subtotal Barang: ${formatRupiah(inv.harga_bundle)}`,
-      `Ongkir (${inv.jasa_pengiriman || 'Kurir'}): ${formatRupiah(inv.ongkir)}`,
-      `Total: ${formatRupiah(inv.harga_total)}`,
-    ]
-
-    if (inv.status_pembayaran === 'dp') {
-      lines.push(`DP Masuk: ${formatRupiah(inv.nominal_dp)}`)
-      lines.push(`Sisa Tagihan: ${formatRupiah(sisa)}`)
-    } else if (inv.status_pembayaran === 'lunas') {
-      lines.push(`Status: LUNAS`)
-    }
-
-    if (inv.resi) {
-      lines.push(`No. Resi: ${inv.resi}`)
-    }
-    if (inv.jatuh_tempo && inv.status_pembayaran !== 'lunas') {
-      lines.push(`Jatuh Tempo: ${inv.jatuh_tempo}`)
-    }
-
-    lines.push(``, `Terima kasih sudah jastip di Jastip by Jejun!`)
-    return buildWaLink(noWa, lines.join('\n'))
   }
 
   return (
     <div className="space-y-4">
       <StickyToolbar
-        eyebrow="Tagihan & Kurir"
-        title="Invoice & Kirim"
+        eyebrow="Tagihan & Pengiriman"
+        title="Daftar Invoice"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Cari nomor invoice, nama, atau resi..."
+        searchPlaceholder="Cari nomor invoice, customer, atau resi..."
         actionLabel="Buat"
         actionIcon="solar:bill-check-bold"
-        onActionClick={() => setCreateOpen(true)}
         actionBadge={unbilled.length}
+        onActionClick={() => setCreateOpen(true)}
       >
-        {/* Filter Pembayaran & Sort */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-            {(
-              [
-                { value: 'semua', label: 'Semua' },
-                { value: 'belum_lunas', label: 'Belum Lunas' },
-                { value: 'dp', label: 'DP' },
-                { value: 'lunas', label: 'Lunas' },
-              ] as const
-            ).map((chip) => {
-              const active = filterBayar === chip.value
-              return (
-                <button
-                  key={chip.value}
-                  type="button"
-                  onClick={() => setFilterBayar(chip.value)}
-                  className={`shrink-0 px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
-                    active
-                      ? 'bg-white text-[#FF6B6B] shadow-sm'
-                      : 'bg-white/75 text-[#636E72] hover:bg-white'
-                  }`}
-                >
-                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />}
-                  {chip.label}
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs shrink-0">
-            <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as InvoiceSort)}
-              aria-label="Urutkan invoice"
-              className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
-            >
-              <option value="nomor_desc">No. Invoice (Terbaru)</option>
-              <option value="nomor_asc">No. Invoice (Terlama)</option>
-              <option value="nama_asc">Nama (A–Z)</option>
-            </select>
-          </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          {FILTER_CHIPS.map((chip) => {
+            const active = statusFilter === chip.value
+            return (
+              <button
+                key={chip.value}
+                type="button"
+                onClick={() => setStatusFilter(chip.value)}
+                className={`shrink-0 px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+                  active
+                    ? 'bg-white text-[#FF6B6B] shadow-sm'
+                    : 'bg-white/75 text-[#636E72] hover:bg-white'
+                }`}
+              >
+                {active && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />
+                )}
+                {chip.label}
+              </button>
+            )
+          })}
         </div>
       </StickyToolbar>
 
-      {/* Daftar Invoice */}
+      {/* Daftar Kartu Invoice */}
       {filteredInvoices.length === 0 ? (
         <div className="bg-white rounded-[2rem] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/50">
           <p className="font-bold text-sm text-[#636E72]">
-            Belum ada invoice pada filter ini.
+            {search
+              ? 'Invoice tidak ditemukan.'
+              : 'Belum ada invoice pada filter ini.'}
           </p>
         </div>
       ) : (
         <div className="space-y-3">
           {filteredInvoices.map((inv) => {
-            const bayar = BAYAR_BADGE[inv.status_pembayaran]
+            const st = BAYAR_STYLE[inv.status_pembayaran] ?? BAYAR_STYLE.belum_lunas
+            const sisa =
+              inv.status_pembayaran === 'lunas'
+                ? 0
+                : Math.max(0, inv.harga_total - inv.nominal_dp)
+            const hasWa = Boolean(inv.pemesan?.no_wa && !isMissingWa(inv.pemesan.no_wa))
+
+            const waMessage = [
+              `Halo Kak ${inv.pemesan?.nama_jastiper ?? 'Customer'}, berikut info tagihan Jastip by Jejun:`,
+              ``,
+              `No. Invoice: ${inv.nomor_invoice}`,
+              inv.diskon_invoice > 0
+                ? `Diskon${inv.catatan_diskon ? ` (${inv.catatan_diskon})` : ''}: -${formatRupiah(inv.diskon_invoice)}`
+                : '',
+              `Total: ${formatRupiah(inv.harga_total)}`,
+              inv.status_pembayaran === 'lunas'
+                ? `Status: LUNAS`
+                : `Sisa Tagihan: ${formatRupiah(sisa)}`,
+              inv.resi ? `Resi (${inv.jasa_pengiriman || 'Kurir'}): ${inv.resi}` : '',
+            ]
+              .filter(Boolean)
+              .join('\n')
+
             return (
               <article
                 key={inv.id}
                 className="bg-white rounded-[2rem] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 space-y-3"
               >
+                {/* Header Kartu */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11px] font-black uppercase tracking-[0.1em] text-[#4ECDC4]">
-                        {inv.nomor_invoice}
-                      </span>
-                      <span
-                        className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${bayar.style}`}
-                      >
-                        {bayar.label}
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FAF5EB] text-[#636E72] border border-[#EBDCC7]">
-                        {KIRIM_BADGE[inv.status_pengiriman]}
-                      </span>
-                    </div>
-
-                    <h2 className="font-black text-lg text-[#2D3436] mt-1">
+                    <p className="text-[11px] font-black uppercase tracking-[0.1em] text-[#4ECDC4]">
+                      {inv.nomor_invoice}
+                    </p>
+                    <h2 className="font-black text-lg text-[#2D3436] truncate">
                       {inv.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
                     </h2>
-
-                    <p className="text-xs font-bold text-[#636E72] mt-0.5">
-                      {inv.jasa_pengiriman || 'Kurir belum diisi'}
-                      {inv.resi ? ` • Resi: ${inv.resi}` : ''}
-                    </p>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <p className="font-black text-lg text-[#2D3436]">
-                      {formatRupiah(inv.harga_total)}
-                    </p>
-                    {inv.status_pembayaran === 'dp' && (
-                      <p className="text-[11px] font-bold text-[#FF6B6B]">
-                        Sisa {formatRupiah(Math.max(0, inv.harga_total - inv.nominal_dp))}
-                      </p>
-                    )}
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span
+                      className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${st.badge}`}
+                    >
+                      {st.label}
+                    </span>
+                    <span className="text-[10px] font-bold text-[#636E72]">
+                      {KIRIM_LABEL[inv.status_pengiriman] ?? inv.status_pengiriman}
+                    </span>
                   </div>
                 </div>
 
-                {/* Baris Aksi */}
-                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#EBDCC7]/50">
+                {/* Ringkasan Nominal & Info Diskon */}
+                <div className="bg-[#FAF5EB]/70 rounded-2xl p-3.5 space-y-1.5 text-xs font-bold">
+                  <div className="flex justify-between text-[#636E72]">
+                    <span>Total Tagihan</span>
+                    <span className="font-black text-[#2D3436]">
+                      {formatRupiah(inv.harga_total)}
+                    </span>
+                  </div>
+
+                  {inv.diskon_invoice > 0 && (
+                    <div className="flex justify-between items-center text-[#FF6B6B]">
+                      <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                        <Icon
+                          icon="solar:tag-price-bold"
+                          width={14}
+                          height={14}
+                          className="shrink-0"
+                        />
+                        <span className="truncate">
+                          Diskon{inv.catatan_diskon ? ` (${inv.catatan_diskon})` : ''}
+                        </span>
+                      </span>
+                      <span className="font-black shrink-0 ml-2">
+                        - {formatRupiah(inv.diskon_invoice)}
+                      </span>
+                    </div>
+                  )}
+
+                  {inv.status_pembayaran !== 'lunas' && (
+                    <div className="flex justify-between pt-1 border-t border-[#EBDCC7]/70 text-[#FF6B6B]">
+                      <span>Sisa Bayar</span>
+                      <span className="font-black text-sm">{formatRupiah(sisa)}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Info Kurir / Resi / Jatuh Tempo */}
+                {(inv.jasa_pengiriman || inv.resi || inv.jatuh_tempo) && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-[#636E72] px-1">
+                    {inv.jasa_pengiriman && (
+                      <span>
+                        Kurir: <strong className="text-[#2D3436]">{inv.jasa_pengiriman}</strong>
+                      </span>
+                    )}
+                    {inv.resi && (
+                      <span>
+                        Resi: <strong className="text-[#2D3436]">{inv.resi}</strong>
+                      </span>
+                    )}
+                    {inv.jatuh_tempo && (
+                      <span>
+                        Jatuh Tempo: <strong className="text-[#2D3436]">{inv.jatuh_tempo}</strong>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Tombol Aksi */}
+                <div className="flex items-center justify-between gap-2 pt-1">
                   <div className="flex items-center gap-2">
                     <Link
                       href={`/invoice/${inv.id}`}
                       className="h-9 px-3.5 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 transition-colors"
                     >
-                      <Icon icon="solar:printer-bold" width={16} height={16} className="text-[#FF6B6B]" />
+                      <Icon icon="solar:document-text-bold" width={16} height={16} className="text-[#FF6B6B]" />
                       Detail / PDF
                     </Link>
 
-                    {inv.pemesan?.no_wa && (
+                    {hasWa && (
                       <a
-                        href={buildInvoiceWaUrl(inv)}
+                        href={buildWaLink(inv.pemesan!.no_wa, waMessage)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="h-9 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 transition-colors"
@@ -284,19 +296,19 @@ export function InvoiceClient({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setEditingInv(inv)}
-                      aria-label={`Update ${inv.nomor_invoice}`}
+                      onClick={() => setEditingInvoice(inv)}
+                      aria-label={`Edit ${inv.nomor_invoice}`}
                       className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#4ECDC4] hover:bg-[#4ECDC4]/15 flex items-center justify-center cursor-pointer"
                     >
-                      <Icon icon="solar:pen-bold" width={18} height={18} />
+                      <Icon icon="solar:pen-bold" width={17} height={17} />
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeletingInv(inv)}
+                      onClick={() => setDeletingInvoice(inv)}
                       aria-label={`Hapus ${inv.nomor_invoice}`}
                       className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#FF6B6B] hover:bg-[#FF6B6B]/15 flex items-center justify-center cursor-pointer"
                     >
-                      <Icon icon="solar:trash-bin-trash-bold" width={18} height={18} />
+                      <Icon icon="solar:trash-bin-trash-bold" width={17} height={17} />
                     </button>
                   </div>
                 </div>
@@ -316,18 +328,18 @@ export function InvoiceClient({
       />
 
       <EditInvoiceModal
-        invoice={editingInv}
-        onClose={() => setEditingInv(null)}
+        invoice={editingInvoice}
+        onClose={() => setEditingInvoice(null)}
         onUpdated={handleUpdated}
       />
 
       <ConfirmModal
-        isOpen={Boolean(deletingInv)}
+        isOpen={Boolean(deletingInvoice)}
         title="Hapus Invoice?"
-        message={`Invoice ${deletingInv?.nomor_invoice ?? ''} akan dihapus. Pesanan di dalamnya akan otomatis kembali berstatus belum ditagih.`}
+        message={`Invoice "${deletingInvoice?.nomor_invoice ?? ''}" akan dihapus dan pesanan di dalamnya kembali siap ditagihkan.`}
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
-        onCancel={() => setDeletingInv(null)}
+        onCancel={() => setDeletingInvoice(null)}
       />
     </div>
   )

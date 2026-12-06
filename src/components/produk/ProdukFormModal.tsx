@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { DEFAULT_TIPE_BARANG } from '@/lib/feeCalculator'
-import { useBatch } from '@/hooks/useJastipData'
+import { useAturanFee, useBatch } from '@/hooks/useJastipData'
+import { formatRupiah } from '@/lib/utils'
 import { VarianEditor } from './VarianEditor'
 import type { Produk, VarianProduk } from '@/types/database'
 
@@ -24,6 +25,7 @@ export function ProdukFormModal({
 }: ProdukFormModalProps) {
   const supabase = createClient()
   const { data: batchList = [] } = useBatch()
+  const { data: aturanFeeList = [] } = useAturanFee()
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   const namaId = useId()
@@ -32,6 +34,7 @@ export function ProdukFormModal({
   const tipeId = useId()
   const tipeListId = useId()
   const batchId = useId()
+  const nettFeeId = useId()
   const deskripsiId = useId()
 
   const [namaBarang, setNamaBarang] = useState('')
@@ -39,10 +42,22 @@ export function ProdukFormModal({
   const [hargaDasar, setHargaDasar] = useState('')
   const [tipeBarang, setTipeBarang] = useState('Reguler')
   const [idBatch, setIdBatch] = useState('')
+  const [nett, setNett] = useState(false)
+  const [nettFee, setNettFee] = useState('0')
+  const [extraFeeIds, setExtraFeeIds] = useState<string[]>([])
   const [deskripsi, setDeskripsi] = useState('')
   const [varian, setVarian] = useState<VarianProduk[]>([])
   const [isSaving, setIsSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  // Daftar extra fee manual sesuai batch (atau semua batch jika batch kosong)
+  const manualExtraOptions = useMemo(() => {
+    return aturanFeeList.filter(
+      (r) =>
+        r.kategori === 'extra_manual' &&
+        (!idBatch || r.id_batch === idBatch)
+    )
+  }, [aturanFeeList, idBatch])
 
   useEffect(() => {
     if (isOpen) {
@@ -51,6 +66,9 @@ export function ProdukFormModal({
       setHargaDasar(initialData ? String(initialData.harga_dasar) : '')
       setTipeBarang(initialData?.tipe_barang ?? 'Reguler')
       setIdBatch(initialData?.id_batch ?? '')
+      setNett(Boolean(initialData?.nett))
+      setNettFee(initialData ? String(initialData.nett_fee ?? 0) : '0')
+      setExtraFeeIds(Array.isArray(initialData?.extra_fee_ids) ? initialData.extra_fee_ids : [])
       setDeskripsi(initialData?.deskripsi ?? '')
       setVarian(Array.isArray(initialData?.varian) ? initialData.varian : [])
       setErrorMsg(null)
@@ -67,11 +85,18 @@ export function ProdukFormModal({
     }
   }, [isOpen])
 
+  function toggleExtraFee(id: string) {
+    setExtraFeeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setErrorMsg(null)
 
     const parsedHarga = parseInt(hargaDasar.replace(/\D/g, ''), 10) || 0
+    const parsedNettFee = nett ? parseInt(nettFee.replace(/\D/g, ''), 10) || 0 : 0
     const cleanedVarian = varian
       .map((v) => ({ nama: v.nama.trim(), harga: v.harga }))
       .filter((v) => v.nama.length > 0)
@@ -83,6 +108,9 @@ export function ProdukFormModal({
       harga_dasar: parsedHarga,
       tipe_barang: tipeBarang.trim() || 'Reguler',
       id_batch: idBatch || null,
+      nett,
+      nett_fee: parsedNettFee,
+      extra_fee_ids: extraFeeIds,
       varian: cleanedVarian,
     }
 
@@ -213,14 +241,14 @@ export function ProdukFormModal({
           </div>
         </div>
 
-        {/* Tipe Barang (untuk Extra Fee) & Batch/Event */}
+        {/* Tipe Barang & Batch/Event */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <label
               htmlFor={tipeId}
               className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2"
             >
-              Tipe Barang (Fee)
+              Tipe Barang (Extra Fee)
             </label>
             <input
               id={tipeId}
@@ -260,6 +288,69 @@ export function ProdukFormModal({
             </select>
           </div>
         </div>
+
+        {/* Harga Nett & Nett Fee */}
+        <div className="bg-[#FAF5EB]/70 rounded-2xl p-3.5 border border-[#EBDCC7] space-y-2.5">
+          <label className="flex items-center gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={nett}
+              onChange={(e) => setNett(e.target.checked)}
+              className="w-4 h-4 accent-[#FF6B6B]"
+            />
+            <span className="text-xs font-black text-[#2D3436]">
+              Harga Nett (Sudah termasuk fee dasar, tidak tampil di invoice)
+            </span>
+          </label>
+
+          {nett && (
+            <div className="space-y-1 pt-1">
+              <label
+                htmlFor={nettFeeId}
+                className="block text-[10px] font-black uppercase tracking-[0.12em] text-[#4ECDC4] pl-2"
+              >
+                Nett Fee Admin per Item (Rp)
+              </label>
+              <input
+                id={nettFeeId}
+                type="text"
+                inputMode="numeric"
+                value={nettFee}
+                onChange={(e) => setNettFee(e.target.value.replace(/\D/g, ''))}
+                placeholder="15000"
+                className="w-full h-10 px-4 rounded-full bg-white border border-[#4ECDC4]/50 text-sm font-bold text-[#2D3436]"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Extra Fee Manual (Opsional) */}
+        {manualExtraOptions.length > 0 && (
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2">
+              Extra Fee Kondisional (Opsional)
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {manualExtraOptions.map((opt) => {
+                const active = extraFeeIds.includes(opt.id)
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => toggleExtraFee(opt.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#4ECDC4] text-white border-[#4ECDC4]'
+                        : 'bg-[#FAF5EB] text-[#2D3436] border-[#EBDCC7]'
+                    }`}
+                  >
+                    {opt.label} ({opt.tipe_nilai === 'percent' ? `+${opt.nominal_fee}%` : `+${formatRupiah(opt.nominal_fee)}`})
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <label

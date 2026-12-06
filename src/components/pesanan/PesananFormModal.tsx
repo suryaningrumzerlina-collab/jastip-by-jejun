@@ -5,7 +5,13 @@ import { Icon } from '@iconify/react'
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { formatRupiah } from '@/lib/utils'
-import { DEFAULT_TIPE_BARANG, hitungFeeSatuan } from '@/lib/feeCalculator'
+import {
+  DEFAULT_TIPE_BARANG,
+  getDefaultSkemaName,
+  getSkemaListForBatch,
+  hitungFeeLengkap,
+  hitungNominalRule,
+} from '@/lib/feeCalculator'
 import { useAturanFee } from '@/hooks/useJastipData'
 import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
 import type {
@@ -28,8 +34,8 @@ interface PesananFormModalProps {
 
 const STATUS_OPTIONS: { value: StatusJastip; label: string }[] = [
   { value: 'tercatat', label: 'Tercatat' },
+  { value: 'order_konfirmasi', label: 'Order / Dalam Konfirmasi' },
   { value: 'dapat_barang', label: 'Dapat Barang' },
-  { value: 'terkonfirmasi', label: 'Terkonfirmasi ke Pembeli' },
   { value: 'kosong_batal', label: 'Kosong / Batal' },
 ]
 
@@ -60,6 +66,10 @@ export function PesananFormModal({
   const newVarianId = useId()
   const qtyId = useId()
   const hargaId = useId()
+  const diskonPresetId = useId()
+  const diskonManualId = useId()
+  const skemaId = useId()
+  const nettFeeId = useId()
   const feeId = useId()
   const statusId = useId()
   const catatanId = useId()
@@ -72,12 +82,9 @@ export function PesananFormModal({
   }, [activeBatchId, batchList])
 
   const [idBatch, setIdBatch] = useState('')
-
-  // Multi-pemesan (untuk mode tambah) + pencarian
   const [selectedPemesanIds, setSelectedPemesanIds] = useState<string[]>([])
   const [pemesanSearch, setPemesanSearch] = useState('')
 
-  // Produk existing vs Produk baru (Live Shopping)
   const [selectedBrand, setSelectedBrand] = useState('semua')
   const [idProduk, setIdProduk] = useState('')
   const [isNewProdukMode, setIsNewProdukMode] = useState(false)
@@ -85,22 +92,40 @@ export function PesananFormModal({
   const [newProdukNama, setNewProdukNama] = useState('')
   const [newProdukTipe, setNewProdukTipe] = useState('Reguler')
 
-  // Varian existing vs Varian baru
   const [varianDipilih, setVarianDipilih] = useState('')
   const [isNewVarianMode, setIsNewVarianMode] = useState(false)
   const [newVarianNama, setNewVarianNama] = useState('')
 
-  // Detail transaksi
   const [qty, setQty] = useState('1')
   const [hargaSatuan, setHargaSatuan] = useState('')
+  const [diskonSatuan, setDiskonSatuan] = useState('0')
+  const [nett, setNett] = useState(false)
+  const [nettFee, setNettFee] = useState('0')
+  const [namaSkemaFee, setNamaSkemaFee] = useState('Default')
+  const [selectedManualExtraIds, setSelectedManualExtraIds] = useState<string[]>([])
   const [feeSatuan, setFeeSatuan] = useState('0')
+  const [extraFeeSatuan, setExtraFeeSatuan] = useState(0)
   const [statusJastip, setStatusJastip] = useState<StatusJastip>('tercatat')
   const [catatan, setCatatan] = useState('')
 
   const [isSaving, setIsSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-  // Daftar unik Brand
+  const skemaOptions = useMemo(
+    () => getSkemaListForBatch(idBatch, aturanFeeList),
+    [idBatch, aturanFeeList]
+  )
+
+  const manualExtraOptions = useMemo(
+    () => aturanFeeList.filter((r) => r.id_batch === idBatch && r.kategori === 'extra_manual'),
+    [aturanFeeList, idBatch]
+  )
+
+  const diskonOptions = useMemo(
+    () => aturanFeeList.filter((r) => r.id_batch === idBatch && r.kategori === 'diskon'),
+    [aturanFeeList, idBatch]
+  )
+
   const brandOptions = useMemo(() => {
     const set = new Set<string>()
     for (const p of produkList) {
@@ -126,7 +151,6 @@ export function PesananFormModal({
     [selectedProduk]
   )
 
-  // Filter daftar pemesan berdasarkan pencarian
   const filteredPemesanList = useMemo(() => {
     const q = pemesanSearch.trim().toLowerCase()
     if (!q) return pemesanList
@@ -144,7 +168,8 @@ export function PesananFormModal({
 
   useEffect(() => {
     if (isOpen) {
-      setIdBatch(initialData?.id_batch ?? defaultBatch)
+      const targetBatch = initialData?.id_batch ?? defaultBatch
+      setIdBatch(targetBatch)
       setSelectedPemesanIds(initialData?.id_pemesan ? [initialData.id_pemesan] : [])
       setPemesanSearch('')
       setSelectedBrand(
@@ -162,12 +187,20 @@ export function PesananFormModal({
       setNewVarianNama('')
       setQty(initialData ? String(initialData.qty) : '1')
       setHargaSatuan(initialData ? String(initialData.harga_satuan) : '')
+      setDiskonSatuan(initialData ? String(initialData.diskon_satuan ?? 0) : '0')
+      setNett(Boolean(initialData?.nett))
+      setNettFee(initialData ? String(initialData.nett_fee ?? 0) : '0')
+      setNamaSkemaFee(
+        initialData?.nama_skema_fee || getDefaultSkemaName(targetBatch, aturanFeeList)
+      )
+      setSelectedManualExtraIds([])
       setFeeSatuan(initialData ? String(initialData.fee_satuan ?? 0) : '0')
+      setExtraFeeSatuan(initialData?.extra_fee_satuan ?? 0)
       setStatusJastip(initialData?.status_jastip ?? 'tercatat')
       setCatatan(initialData?.catatan ?? '')
       setErrorMsg(null)
     }
-  }, [isOpen, initialData, defaultBatch])
+  }, [isOpen, initialData, defaultBatch, aturanFeeList])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -179,22 +212,39 @@ export function PesananFormModal({
     }
   }, [isOpen])
 
-  function getActiveTipeBarang() {
-    return isNewProdukMode ? newProdukTipe : selectedProduk?.tipe_barang
-  }
+  function recalculateFee(overrides?: {
+    harga?: number
+    diskon?: number
+    tipe?: string | null
+    batch?: string
+    skema?: string
+    isNett?: boolean
+    nFee?: number
+    extras?: string[]
+  }) {
+    const h = overrides?.harga ?? (parseInt(hargaSatuan.replace(/\D/g, ''), 10) || 0)
+    const d = overrides?.diskon ?? (parseInt(diskonSatuan.replace(/\D/g, ''), 10) || 0)
+    const t = overrides?.tipe ?? (isNewProdukMode ? newProdukTipe : selectedProduk?.tipe_barang)
+    const b = overrides?.batch ?? idBatch
+    const s = overrides?.skema ?? namaSkemaFee
+    const isN = overrides?.isNett ?? nett
+    const nF = overrides?.nFee ?? (parseInt(nettFee.replace(/\D/g, ''), 10) || 0)
+    const ex = overrides?.extras ?? selectedManualExtraIds
 
-  function applyAutoFee(
-    nextHarga: number,
-    nextTipe: string | null | undefined,
-    nextBatch: string
-  ) {
-    const { totalFeeSatuan } = hitungFeeSatuan(
-      nextHarga,
-      nextTipe,
-      nextBatch,
-      aturanFeeList
-    )
-    setFeeSatuan(String(totalFeeSatuan))
+    const calc = hitungFeeLengkap({
+      hargaSatuan: h,
+      diskonSatuan: d,
+      tipeBarang: t,
+      idBatch: b,
+      namaSkema: s,
+      nett: isN,
+      nettFee: nF,
+      selectedManualExtraIds: ex,
+      aturanList: aturanFeeList,
+    })
+
+    setFeeSatuan(String(calc.totalFeeAdminSatuan))
+    setExtraFeeSatuan(calc.totalExtraFee)
   }
 
   function handleTogglePemesan(id: string) {
@@ -208,19 +258,11 @@ export function PesananFormModal({
   }
 
   function handleBatchChange(nextBatch: string) {
+    const nextSkema = getDefaultSkemaName(nextBatch, aturanFeeList)
     setIdBatch(nextBatch)
-    const numericHarga = parseInt(hargaSatuan.replace(/\D/g, ''), 10) || 0
-    applyAutoFee(numericHarga, getActiveTipeBarang(), nextBatch)
-  }
-
-  function handleBrandChange(nextBrand: string) {
-    setSelectedBrand(nextBrand)
-    setIdProduk('')
-    setVarianDipilih('')
-    setIsNewVarianMode(false)
-    setNewVarianNama('')
-    setHargaSatuan('')
-    setFeeSatuan('0')
+    setNamaSkemaFee(nextSkema)
+    setSelectedManualExtraIds([])
+    recalculateFee({ batch: nextBatch, skema: nextSkema, extras: [] })
   }
 
   function handleProdukChange(nextProdukId: string) {
@@ -232,14 +274,29 @@ export function PesananFormModal({
       setVarianDipilih('')
       setHargaSatuan('')
       setFeeSatuan('0')
+      setExtraFeeSatuan(0)
       return
     }
 
     const listVarian = Array.isArray(prod.varian) ? prod.varian : []
     const hargaAwal = listVarian.length > 0 ? listVarian[0].harga : prod.harga_dasar
+    const prodNett = Boolean(prod.nett)
+    const prodNettFee = prod.nett_fee ?? 0
+    const prodExtras = Array.isArray(prod.extra_fee_ids) ? prod.extra_fee_ids : []
+
     setVarianDipilih(listVarian.length > 0 ? listVarian[0].nama : '')
     setHargaSatuan(String(hargaAwal))
-    applyAutoFee(hargaAwal, prod.tipe_barang, idBatch)
+    setNett(prodNett)
+    setNettFee(String(prodNettFee))
+    setSelectedManualExtraIds(prodExtras)
+
+    recalculateFee({
+      harga: hargaAwal,
+      tipe: prod.tipe_barang,
+      isNett: prodNett,
+      nFee: prodNettFee,
+      extras: prodExtras,
+    })
   }
 
   function handleVarianChange(nextVarianNama: string) {
@@ -247,48 +304,58 @@ export function PesananFormModal({
     const found = varianOptions.find((v) => v.nama === nextVarianNama)
     if (found) {
       setHargaSatuan(String(found.harga))
-      applyAutoFee(found.harga, selectedProduk?.tipe_barang, idBatch)
+      recalculateFee({ harga: found.harga })
     }
   }
 
-  function handleHargaManualChange(raw: string) {
-    const clean = raw.replace(/\D/g, '')
-    setHargaSatuan(clean)
-    const numeric = parseInt(clean, 10) || 0
-    applyAutoFee(numeric, getActiveTipeBarang(), idBatch)
+  function handleDiskonPresetChange(ruleId: string) {
+    if (!ruleId) {
+      setDiskonSatuan('0')
+      recalculateFee({ diskon: 0 })
+      return
+    }
+    const rule = diskonOptions.find((r) => r.id === ruleId)
+    if (!rule) return
+    const h = parseInt(hargaSatuan.replace(/\D/g, ''), 10) || 0
+    const nominalDiskon = hitungNominalRule(rule, h)
+    setDiskonSatuan(String(nominalDiskon))
+    recalculateFee({ diskon: nominalDiskon })
   }
 
-  function handleNewTipeChange(nextTipe: string) {
-    setNewProdukTipe(nextTipe)
-    const numeric = parseInt(hargaSatuan.replace(/\D/g, ''), 10) || 0
-    applyAutoFee(numeric, nextTipe, idBatch)
+  function toggleManualExtra(id: string) {
+    const next = selectedManualExtraIds.includes(id)
+      ? selectedManualExtraIds.filter((item) => item !== id)
+      : [...selectedManualExtraIds, id]
+    setSelectedManualExtraIds(next)
+    recalculateFee({ extras: next })
   }
 
   const parsedQty = parseInt(qty, 10) || 0
   const parsedHarga = parseInt(hargaSatuan.replace(/\D/g, ''), 10) || 0
+  const parsedDiskon = parseInt(diskonSatuan.replace(/\D/g, ''), 10) || 0
   const parsedFee = parseInt(feeSatuan.replace(/\D/g, ''), 10) || 0
-  const previewBarang = parsedQty * parsedHarga
-  const previewFee = parsedQty * parsedFee
+  const parsedNettFee = nett ? parseInt(nettFee.replace(/\D/g, ''), 10) || 0 : 0
+
+  const hargaNetto = Math.max(0, parsedHarga - parsedDiskon)
+  const satuanTagihan = nett ? hargaNetto + extraFeeSatuan : hargaNetto + parsedFee
+  const totalTagihanPerCustomer = satuanTagihan * parsedQty
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setErrorMsg(null)
 
     if (selectedPemesanIds.length === 0) {
-      setErrorMsg('Pilih minimal 1 pemesan.')
+      setErrorMsg('Pilih minimal 1 customer.')
       return
     }
-
     if (isNewProdukMode && !newProdukNama.trim()) {
       setErrorMsg('Nama barang baru wajib diisi.')
       return
     }
-
     if (!isNewProdukMode && !idProduk) {
       setErrorMsg('Pilih produk terlebih dahulu atau klik "+ Produk Baru".')
       return
     }
-
     if (isNewVarianMode && !newVarianNama.trim()) {
       setErrorMsg('Nama varian baru wajib diisi.')
       return
@@ -297,7 +364,7 @@ export function PesananFormModal({
     const selectQuery = `
       *,
       pemesan:id_pemesan ( id, nama_jastiper, no_wa ),
-      produk:id_produk ( id, nama_barang, brand, tipe_barang ),
+      produk:id_produk ( id, nama_barang, brand, tipe_barang, nett, nett_fee, extra_fee_ids ),
       batch:id_batch ( id, nama_batch )
     `
 
@@ -306,7 +373,6 @@ export function PesananFormModal({
       let resolvedProdukId = idProduk
       let resolvedVarian: string | null = varianDipilih.trim() || null
 
-      // 1. Jika mode Produk Baru -> simpan ke master produk dulu
       if (isNewProdukMode) {
         const varianBaru = newVarianNama.trim()
         resolvedVarian = varianBaru || null
@@ -319,6 +385,9 @@ export function PesananFormModal({
             tipe_barang: newProdukTipe.trim() || 'Reguler',
             harga_dasar: parsedHarga,
             id_batch: idBatch || null,
+            nett,
+            nett_fee: parsedNettFee,
+            extra_fee_ids: selectedManualExtraIds,
             varian: varianBaru ? [{ nama: varianBaru, harga: parsedHarga }] : [],
           })
           .select()
@@ -328,25 +397,16 @@ export function PesananFormModal({
         resolvedProdukId = createdProd.id
         mutate('produk')
       } else if (isNewVarianMode && selectedProduk) {
-        // 2. Jika mode Varian Baru pada produk existing -> tambahkan ke JSONB varian
         const varianBaru = newVarianNama.trim()
         resolvedVarian = varianBaru
 
         const currentVarian = Array.isArray(selectedProduk.varian)
           ? selectedProduk.varian
           : []
-        const exists = currentVarian.some(
-          (v) => v.nama.toLowerCase() === varianBaru.toLowerCase()
-        )
-
-        if (!exists) {
-          const nextVarian = [
-            ...currentVarian,
-            { nama: varianBaru, harga: parsedHarga },
-          ]
+        if (!currentVarian.some((v) => v.nama.toLowerCase() === varianBaru.toLowerCase())) {
           const { error: varErr } = await supabase
             .from('produk')
-            .update({ varian: nextVarian })
+            .update({ varian: [...currentVarian, { nama: varianBaru, harga: parsedHarga }] })
             .eq('id', selectedProduk.id)
 
           if (varErr) throw varErr
@@ -354,21 +414,26 @@ export function PesananFormModal({
         }
       }
 
-      // 3. Simpan Pesanan (Edit 1 baris vs Insert 1 atau banyak pemesan)
+      const commonFields = {
+        id_batch: idBatch || null,
+        id_produk: resolvedProdukId,
+        varian_dipilih: resolvedVarian,
+        qty: parsedQty || 1,
+        harga_satuan: parsedHarga,
+        fee_satuan: parsedFee,
+        nett,
+        nett_fee: parsedNettFee,
+        nama_skema_fee: namaSkemaFee || 'Default',
+        extra_fee_satuan: extraFeeSatuan,
+        diskon_satuan: parsedDiskon,
+        status_jastip: statusJastip,
+        catatan: catatan.trim() || null,
+      }
+
       if (initialData) {
         const { data, error } = await supabase
           .from('pesanan')
-          .update({
-            id_batch: idBatch || null,
-            id_pemesan: selectedPemesanIds[0],
-            id_produk: resolvedProdukId,
-            varian_dipilih: resolvedVarian,
-            qty: parsedQty || 1,
-            harga_satuan: parsedHarga,
-            fee_satuan: parsedFee,
-            status_jastip: statusJastip,
-            catatan: catatan.trim() || null,
-          })
+          .update({ ...commonFields, id_pemesan: selectedPemesanIds[0] })
           .eq('id', initialData.id)
           .select(selectQuery)
           .single()
@@ -378,15 +443,8 @@ export function PesananFormModal({
         onSaved([data as unknown as PesananWithRelations], true)
       } else {
         const payloads = selectedPemesanIds.map((pemesanId) => ({
-          id_batch: idBatch || null,
+          ...commonFields,
           id_pemesan: pemesanId,
-          id_produk: resolvedProdukId,
-          varian_dipilih: resolvedVarian,
-          qty: parsedQty || 1,
-          harga_satuan: parsedHarga,
-          fee_satuan: parsedFee,
-          status_jastip: statusJastip,
-          catatan: catatan.trim() || null,
         }))
 
         const { data, error } = await supabase
@@ -459,7 +517,7 @@ export function PesananFormModal({
             id={batchId}
             value={idBatch}
             onChange={(e) => handleBatchChange(e.target.value)}
-            className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+            className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
           >
             <option value="">Tanpa Batch</option>
             {batchList.map((b) => (
@@ -470,14 +528,14 @@ export function PesananFormModal({
           </select>
         </div>
 
-        {/* Multi-Pemesan + Search */}
+        {/* Multi-Customer + Search */}
         <div className="space-y-2">
           <div className="flex items-center justify-between pl-2 pr-1">
             <label
               htmlFor={pemesanSearchId}
               className="text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72]"
             >
-              {isEditMode ? 'Pemesan *' : 'Pilih Pemesan (Bisa > 1) *'}
+              {isEditMode ? 'Customer *' : 'Pilih Customer (Bisa > 1) *'}
             </label>
             {selectedPemesanIds.length > 0 && (
               <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#4ECDC4]/15 text-[#4ECDC4]">
@@ -486,7 +544,6 @@ export function PesananFormModal({
             )}
           </div>
 
-          {/* Chips Pemesan Terpilih */}
           {selectedPemesanObjects.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {selectedPemesanObjects.map((p) => (
@@ -510,7 +567,6 @@ export function PesananFormModal({
             </div>
           )}
 
-          {/* Input Pencarian Pemesan */}
           <div className="flex items-center gap-2 bg-[#FAF5EB]/60 border border-[#EBDCC7] rounded-full px-4 h-10 focus-within:bg-white focus-within:border-[#4ECDC4]">
             <Icon icon="solar:magnifer-linear" width={16} height={16} className="text-[#4ECDC4] shrink-0" />
             <input
@@ -518,16 +574,15 @@ export function PesananFormModal({
               type="search"
               value={pemesanSearch}
               onChange={(e) => setPemesanSearch(e.target.value)}
-              placeholder="Cari nama atau nomor WA pemesan..."
+              placeholder="Cari nama atau nomor WA customer..."
               className="w-full bg-transparent text-xs font-bold text-[#2D3436] placeholder:text-[#636E72]/60 focus:outline-none"
             />
           </div>
 
-          {/* Daftar Pemesan Scrollable */}
-          <div className="max-h-36 overflow-y-auto rounded-2xl border border-[#EBDCC7] bg-[#FAF5EB]/40 divide-y divide-[#EBDCC7]/40">
+          <div className="max-h-32 overflow-y-auto rounded-2xl border border-[#EBDCC7] bg-[#FAF5EB]/40 divide-y divide-[#EBDCC7]/40">
             {filteredPemesanList.length === 0 ? (
               <p className="p-3 text-center text-xs font-bold text-[#636E72]">
-                Kontak tidak ditemukan.
+                Customer tidak ditemukan.
               </p>
             ) : (
               filteredPemesanList.map((p) => {
@@ -535,7 +590,7 @@ export function PesananFormModal({
                 return (
                   <label
                     key={p.id}
-                    className={`flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer transition-colors ${
+                    className={`flex items-center justify-between gap-2 px-3.5 py-2 cursor-pointer transition-colors ${
                       checked ? 'bg-[#4ECDC4]/10' : 'hover:bg-white/70'
                     }`}
                   >
@@ -561,7 +616,7 @@ export function PesananFormModal({
           </div>
         </div>
 
-        {/* Bagian Produk (Pilih Katalog vs + Produk Baru) */}
+        {/* Bagian Produk */}
         <div className="space-y-2.5 pt-1 border-t border-[#FAF5EB]">
           <div className="flex items-center justify-between pl-2 pr-1">
             <span className="text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72]">
@@ -590,14 +645,10 @@ export function PesananFormModal({
           </div>
 
           {isNewProdukMode ? (
-            /* FORM INLINE PRODUK BARU (LIVE SHOPPING) */
-            <div className="bg-[#FAF5EB]/70 rounded-2xl p-3.5 border border-[#4ECDC4]/40 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="bg-[#FAF5EB]/70 rounded-2xl p-3.5 border border-[#4ECDC4]/40 space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <label
-                    htmlFor={newBrandId}
-                    className="block text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72] pl-2"
-                  >
+                  <label htmlFor={newBrandId} className="block text-[10px] font-black uppercase text-[#636E72] pl-2">
                     Brand
                   </label>
                   <input
@@ -606,7 +657,7 @@ export function PesananFormModal({
                     type="text"
                     value={newProdukBrand}
                     onChange={(e) => setNewProdukBrand(e.target.value)}
-                    placeholder="Cth: Uniqlo / Smiggle"
+                    placeholder="Brand"
                     className="w-full h-10 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
                   />
                   <datalist id={newBrandListId}>
@@ -617,19 +668,18 @@ export function PesananFormModal({
                 </div>
 
                 <div className="space-y-1">
-                  <label
-                    htmlFor={newTipeId}
-                    className="block text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72] pl-2"
-                  >
-                    Tipe Barang (Fee)
+                  <label htmlFor={newTipeId} className="block text-[10px] font-black uppercase text-[#636E72] pl-2">
+                    Tipe Barang
                   </label>
                   <input
                     id={newTipeId}
                     list={newTipeListId}
                     type="text"
                     value={newProdukTipe}
-                    onChange={(e) => handleNewTipeChange(e.target.value)}
-                    placeholder="Reguler"
+                    onChange={(e) => {
+                      setNewProdukTipe(e.target.value)
+                      recalculateFee({ tipe: e.target.value })
+                    }}
                     className="w-full h-10 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
                   />
                   <datalist id={newTipeListId}>
@@ -640,50 +690,37 @@ export function PesananFormModal({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label
-                  htmlFor={newProdukNamaId}
-                  className="block text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72] pl-2"
-                >
-                  Nama Barang Baru *
-                </label>
-                <input
-                  id={newProdukNamaId}
-                  type="text"
-                  required
-                  value={newProdukNama}
-                  onChange={(e) => setNewProdukNama(e.target.value)}
-                  placeholder="Cth: Botol Minum Anak 500ml"
-                  className="w-full h-10 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
-                />
-              </div>
+              <input
+                id={newProdukNamaId}
+                type="text"
+                required
+                value={newProdukNama}
+                onChange={(e) => setNewProdukNama(e.target.value)}
+                placeholder="Nama Barang Baru *"
+                className="w-full h-10 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
+              />
 
-              <div className="space-y-1">
-                <label
-                  htmlFor={newVarianId}
-                  className="block text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72] pl-2"
-                >
-                  Varian (Opsional)
-                </label>
-                <input
-                  id={newVarianId}
-                  type="text"
-                  value={newVarianNama}
-                  onChange={(e) => setNewVarianNama(e.target.value)}
-                  placeholder="Cth: Warna Pink / Size M"
-                  className="w-full h-10 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
-                />
-              </div>
+              <input
+                id={newVarianId}
+                type="text"
+                value={newVarianNama}
+                onChange={(e) => setNewVarianNama(e.target.value)}
+                placeholder="Varian (Opsional)"
+                className="w-full h-10 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
+              />
             </div>
           ) : (
-            /* PILIH PRODUK DARI KATALOG */
             <div className="space-y-2.5">
               <select
                 id={brandFilterId}
                 value={selectedBrand}
-                onChange={(e) => handleBrandChange(e.target.value)}
+                onChange={(e) => {
+                  setSelectedBrand(e.target.value)
+                  setIdProduk('')
+                  setVarianDipilih('')
+                }}
                 aria-label="Filter Brand"
-                className="w-full h-10 px-4 rounded-full bg-[#4ECDC4]/10 border border-[#4ECDC4]/40 text-xs font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+                className="w-full h-10 px-4 rounded-full bg-[#4ECDC4]/10 border border-[#4ECDC4]/40 text-xs font-bold text-[#2D3436]"
               >
                 <option value="semua">Semua Brand ({produkList.length} produk)</option>
                 {brandOptions.map((brand) => (
@@ -699,7 +736,7 @@ export function PesananFormModal({
                 value={idProduk}
                 onChange={(e) => handleProdukChange(e.target.value)}
                 aria-label="Pilih Produk"
-                className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+                className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
               >
                 <option value="" disabled>
                   Pilih barang ({filteredProdukList.length} tersedia)...
@@ -708,22 +745,19 @@ export function PesananFormModal({
                   <option key={prod.id} value={prod.id}>
                     {selectedBrand === 'semua' && prod.brand ? `[${prod.brand}] ` : ''}
                     {prod.nama_barang}
-                    {prod.tipe_barang && prod.tipe_barang !== 'Reguler'
-                      ? ` (${prod.tipe_barang})`
-                      : ''}
+                    {prod.nett ? ' [NETT]' : ''}
                   </option>
                 ))}
               </select>
 
-              {/* Bagian Varian + Tombol Tambah Varian Baru (Muncul jika produk sudah dipilih) */}
               {selectedProduk && (
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between pl-2 pr-1">
                     <label
                       htmlFor={isNewVarianMode ? newVarianId : varianId}
                       className="text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72]"
                     >
-                      Varian {varianOptions.length > 0 && !isNewVarianMode ? '*' : '(Opsional)'}
+                      Varian
                     </label>
                     <button
                       type="button"
@@ -731,18 +765,14 @@ export function PesananFormModal({
                         setIsNewVarianMode((prev) => !prev)
                         setNewVarianNama('')
                       }}
-                      className={`h-7 px-3 rounded-full text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
-                        isNewVarianMode
-                          ? 'bg-[#FF6B6B]/10 text-[#FF6B6B]'
-                          : 'bg-[#FFE66D]/50 text-[#2D3436] hover:bg-[#FFE66D]'
-                      }`}
+                      className="h-7 px-3 rounded-full text-[11px] font-bold bg-[#FFE66D]/50 text-[#2D3436] hover:bg-[#FFE66D] flex items-center gap-1 cursor-pointer"
                     >
                       <Icon
                         icon={isNewVarianMode ? 'solar:arrow-left-bold' : 'solar:add-circle-bold'}
                         width={14}
                         height={14}
                       />
-                      {isNewVarianMode ? 'Pilih Varian Ada' : 'Varian Baru'}
+                      {isNewVarianMode ? 'Varian Ada' : 'Varian Baru'}
                     </button>
                   </div>
 
@@ -753,8 +783,8 @@ export function PesananFormModal({
                       required
                       value={newVarianNama}
                       onChange={(e) => setNewVarianNama(e.target.value)}
-                      placeholder="Ketik nama varian baru (otomatis tersimpan ke produk)..."
-                      className="w-full h-11 px-4 rounded-full bg-[#FFE66D]/20 border border-[#FFE66D] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+                      placeholder="Ketik nama varian baru..."
+                      className="w-full h-11 px-4 rounded-full bg-[#FFE66D]/20 border border-[#FFE66D] text-sm font-bold text-[#2D3436]"
                     />
                   ) : varianOptions.length > 0 ? (
                     <select
@@ -762,7 +792,7 @@ export function PesananFormModal({
                       required
                       value={varianDipilih}
                       onChange={(e) => handleVarianChange(e.target.value)}
-                      className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+                      className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
                     >
                       {varianOptions.map((v, idx) => (
                         <option key={idx} value={v.nama}>
@@ -770,24 +800,17 @@ export function PesananFormModal({
                         </option>
                       ))}
                     </select>
-                  ) : (
-                    <p className="text-[11px] font-bold text-[#636E72] pl-2">
-                      Produk ini belum memiliki varian. Klik &ldquo;+ Varian Baru&rdquo; jika ditemukan varian di lokasi.
-                    </p>
-                  )}
+                  ) : null}
                 </div>
               )}
             </div>
           )}
         </div>
 
-        {/* Qty, Harga Satuan, & Fee Satuan */}
+        {/* Qty & Harga Satuan */}
         <div className="grid grid-cols-3 gap-2.5">
-          <div className="space-y-1.5">
-            <label
-              htmlFor={qtyId}
-              className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2"
-            >
+          <div className="space-y-1">
+            <label htmlFor={qtyId} className="block text-[11px] font-black uppercase text-[#636E72] pl-2">
               Qty *
             </label>
             <input
@@ -802,12 +825,9 @@ export function PesananFormModal({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor={hargaId}
-              className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2"
-            >
-              Harga *
+          <div className="col-span-2 space-y-1">
+            <label htmlFor={hargaId} className="block text-[11px] font-black uppercase text-[#636E72] pl-2">
+              Harga Satuan (Rp) *
             </label>
             <input
               id={hargaId}
@@ -815,63 +835,183 @@ export function PesananFormModal({
               inputMode="numeric"
               required
               value={hargaSatuan}
-              onChange={(e) => handleHargaManualChange(e.target.value)}
+              onChange={(e) => {
+                const clean = e.target.value.replace(/\D/g, '')
+                setHargaSatuan(clean)
+                recalculateFee({ harga: parseInt(clean, 10) || 0 })
+              }}
               placeholder="0"
-              className="w-full h-11 px-3 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
+              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
             />
+          </div>
+        </div>
+
+        {/* Diskon (Sebelum Fee) */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <label htmlFor={diskonPresetId} className="block text-[10px] font-black uppercase text-[#636E72] pl-2">
+              Pilih Diskon
+            </label>
+            <select
+              id={diskonPresetId}
+              defaultValue=""
+              onChange={(e) => handleDiskonPresetChange(e.target.value)}
+              className="w-full h-10 px-3 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
+            >
+              <option value="">Tanpa Preset</option>
+              {diskonOptions.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label} ({d.tipe_nilai === 'percent' ? `${d.nominal_fee}%` : formatRupiah(d.nominal_fee)})
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor={feeId}
-              className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#4ECDC4] pl-2"
-            >
-              Fee/Item
+          <div className="space-y-1">
+            <label htmlFor={diskonManualId} className="block text-[10px] font-black uppercase text-[#FF6B6B] pl-2">
+              Diskon / Item (Rp)
             </label>
             <input
-              id={feeId}
+              id={diskonManualId}
               type="text"
               inputMode="numeric"
-              value={feeSatuan}
-              onChange={(e) => setFeeSatuan(e.target.value.replace(/\D/g, ''))}
-              placeholder="0"
-              className="w-full h-11 px-3 rounded-full bg-[#4ECDC4]/10 border border-[#4ECDC4]/40 text-sm font-bold text-[#2D3436]"
+              value={diskonSatuan}
+              onChange={(e) => {
+                const clean = e.target.value.replace(/\D/g, '')
+                setDiskonSatuan(clean)
+                recalculateFee({ diskon: parseInt(clean, 10) || 0 })
+              }}
+              className="w-full h-10 px-3.5 rounded-full bg-[#FF6B6B]/5 border border-[#FF6B6B]/30 text-xs font-bold text-[#2D3436]"
             />
           </div>
+        </div>
+
+        {/* Skema Fee / Harga Nett + Extra Fee Manual */}
+        <div className="bg-[#FAF5EB]/70 rounded-2xl p-3.5 border border-[#EBDCC7] space-y-3">
+          <label className="flex items-center gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={nett}
+              onChange={(e) => {
+                setNett(e.target.checked)
+                recalculateFee({ isNett: e.target.checked })
+              }}
+              className="w-4 h-4 accent-[#FF6B6B]"
+            />
+            <span className="text-xs font-black text-[#2D3436]">
+              Harga Nett (Include fee dasar, tetap kena extra fee)
+            </span>
+          </label>
+
+          {nett ? (
+            <div className="space-y-1">
+              <label htmlFor={nettFeeId} className="block text-[10px] font-black uppercase text-[#4ECDC4] pl-2">
+                Nett Fee Admin / Item (Rp)
+              </label>
+              <input
+                id={nettFeeId}
+                type="text"
+                inputMode="numeric"
+                value={nettFee}
+                onChange={(e) => {
+                  const clean = e.target.value.replace(/\D/g, '')
+                  setNettFee(clean)
+                  recalculateFee({ nFee: parseInt(clean, 10) || 0 })
+                }}
+                className="w-full h-10 px-4 rounded-full bg-white border border-[#4ECDC4]/50 text-sm font-bold text-[#2D3436]"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label htmlFor={skemaId} className="block text-[10px] font-black uppercase text-[#636E72] pl-2">
+                  Skema Fee
+                </label>
+                <select
+                  id={skemaId}
+                  value={namaSkemaFee}
+                  onChange={(e) => {
+                    setNamaSkemaFee(e.target.value)
+                    recalculateFee({ skema: e.target.value })
+                  }}
+                  className="w-full h-10 px-3 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
+                >
+                  {skemaOptions.map((s) => (
+                    <option key={s.nama} value={s.nama}>
+                      {s.nama} {s.isDefault ? '(Default)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor={feeId} className="block text-[10px] font-black uppercase text-[#4ECDC4] pl-2">
+                  Total Fee / Item
+                </label>
+                <input
+                  id={feeId}
+                  type="text"
+                  inputMode="numeric"
+                  value={feeSatuan}
+                  onChange={(e) => setFeeSatuan(e.target.value.replace(/\D/g, ''))}
+                  className="w-full h-10 px-3.5 rounded-full bg-white border border-[#4ECDC4]/50 text-xs font-bold text-[#2D3436]"
+                />
+              </div>
+            </div>
+          )}
+
+          {manualExtraOptions.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="block text-[10px] font-black uppercase text-[#636E72] pl-1">
+                Extra Fee Kondisional:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {manualExtraOptions.map((opt) => {
+                  const active = selectedManualExtraIds.includes(opt.id)
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => toggleManualExtra(opt.id)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                        active
+                          ? 'bg-[#4ECDC4] text-white border-[#4ECDC4]'
+                          : 'bg-white text-[#2D3436] border-[#EBDCC7]'
+                      }`}
+                    >
+                      {opt.label} ({opt.tipe_nilai === 'percent' ? `+${opt.nominal_fee}%` : `+${formatRupiah(opt.nominal_fee)}`})
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Preview Total */}
         <div className="bg-[#FAF5EB] rounded-2xl px-4 py-3 border border-[#EBDCC7]/70 space-y-1">
           <div className="flex justify-between text-xs font-bold text-[#636E72]">
-            <span>Subtotal Barang (per pemesan)</span>
-            <span>{formatRupiah(previewBarang)}</span>
+            <span>Harga Tagihan / Item (Incl. Fee)</span>
+            <span>{formatRupiah(satuanTagihan)}</span>
           </div>
           <div className="flex justify-between text-xs font-bold text-[#4ECDC4]">
-            <span>Total Fee ({parsedQty} &times; {formatRupiah(parsedFee)})</span>
-            <span>+{formatRupiah(previewFee)}</span>
+            <span>Fee Admin ({parsedQty} &times; {formatRupiah(parsedFee)})</span>
+            <span>{formatRupiah(parsedFee * parsedQty)}</span>
           </div>
           <div className="flex justify-between items-center pt-1 border-t border-[#EBDCC7]">
             <span className="text-xs font-black uppercase tracking-[0.1em] text-[#2D3436]">
-              Total Tagihan / Pemesan
+              Subtotal / Customer
             </span>
             <span className="font-black text-base text-[#FF6B6B]">
-              {formatRupiah(previewBarang + previewFee)}
+              {formatRupiah(totalTagihanPerCustomer)}
             </span>
           </div>
-          {!isEditMode && selectedPemesanIds.length > 1 && (
-            <p className="text-[11px] font-bold text-[#4ECDC4] pt-1">
-              Otomatis membuat {selectedPemesanIds.length} pesanan terpisah (masing-masing 1 kode unik).
-            </p>
-          )}
         </div>
 
         {/* Status & Catatan */}
         <div className="space-y-1.5">
-          <label
-            htmlFor={statusId}
-            className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2"
-          >
-            Status Jastip
+          <label htmlFor={statusId} className="block text-[11px] font-black uppercase text-[#636E72] pl-2">
+            Status Pesanan
           </label>
           <select
             id={statusId}
@@ -888,10 +1028,7 @@ export function PesananFormModal({
         </div>
 
         <div className="space-y-1.5">
-          <label
-            htmlFor={catatanId}
-            className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2"
-          >
+          <label htmlFor={catatanId} className="block text-[11px] font-black uppercase text-[#636E72] pl-2">
             Catatan (Opsional)
           </label>
           <textarea

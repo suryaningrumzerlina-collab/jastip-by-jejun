@@ -122,7 +122,7 @@ export function PemesanFormModal({
     >
       <div className="flex items-center justify-between mb-5">
         <h2 className="font-black text-xl text-[#2D3436]">
-          {initialData ? 'Edit Kontak Jastiper' : 'Tambah Jastiper Baru'}
+          {initialData ? 'Edit Kontak Customer' : 'Tambah Customer Baru'}
         </h2>
         <button
           type="button"

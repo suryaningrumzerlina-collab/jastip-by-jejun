@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useBatch } from '@/hooks/useJastipData'
 import {
   downloadProdukTemplate,
+  parseBooleanCell,
   parseNumericCell,
   parseSpreadsheetFile,
   type BulkRowError,
@@ -79,13 +80,14 @@ export function ProdukBulkUploadModal({
         batchList.map((b) => [b.nama_batch.trim().toLowerCase(), b.id])
       )
 
-      // Kelompokkan baris valid berdasarkan (brand + nama_barang)
       interface GroupedProd {
         rowNums: number[]
         brand: string | null
         nama_barang: string
         tipe_barang: string
         harga_dasar: number
+        nett: boolean
+        nett_fee: number
         deskripsi: string | null
         id_batch: string | null
         varian: VarianProduk[]
@@ -117,6 +119,10 @@ export function ProdukBulkUploadModal({
         }
         const hargaDasar = hargaDasarRaw ?? 0
 
+        const nett = parseBooleanCell(row.data.nett)
+        const nettFeeRaw = parseNumericCell(row.data.nett_fee)
+        const nettFee = nett ? Math.max(0, nettFeeRaw ?? 0) : 0
+
         const namaVarian = row.data.nama_varian?.trim() ?? ''
         const hargaVarianRaw = parseNumericCell(row.data.harga_varian)
         if (hargaVarianRaw !== null && hargaVarianRaw < 0) {
@@ -130,7 +136,6 @@ export function ProdukBulkUploadModal({
 
         const key = `${(brand ?? '').toLowerCase()}__${namaBarang.toLowerCase()}`
         const existingGroup = groupedMap.get(key)
-
         const batchId = row.data.nama_batch
           ? batchByName.get(row.data.nama_batch.toLowerCase()) ?? null
           : null
@@ -155,6 +160,8 @@ export function ProdukBulkUploadModal({
             nama_barang: namaBarang,
             tipe_barang: row.data.tipe_barang?.trim() || 'Reguler',
             harga_dasar: hargaDasar,
+            nett,
+            nett_fee: nettFee,
             deskripsi: row.data.deskripsi?.trim() || null,
             id_batch: batchId,
             varian: namaVarian
@@ -164,7 +171,6 @@ export function ProdukBulkUploadModal({
         }
       }
 
-      // Peta produk yang sudah ada di database
       const dbProdMap = new Map(
         existingProduk.map((p) => [
           `${(p.brand ?? '').trim().toLowerCase()}__${p.nama_barang.trim().toLowerCase()}`,
@@ -189,6 +195,8 @@ export function ProdukBulkUploadModal({
               .update({
                 harga_dasar: item.harga_dasar || existing.harga_dasar,
                 tipe_barang: item.tipe_barang || existing.tipe_barang,
+                nett: item.nett,
+                nett_fee: item.nett_fee,
                 deskripsi: item.deskripsi ?? existing.deskripsi,
                 id_batch: item.id_batch ?? existing.id_batch,
                 varian: mergedVarian,
@@ -202,6 +210,8 @@ export function ProdukBulkUploadModal({
               nama_barang: item.nama_barang,
               tipe_barang: item.tipe_barang,
               harga_dasar: item.harga_dasar,
+              nett: item.nett,
+              nett_fee: item.nett_fee,
               deskripsi: item.deskripsi,
               id_batch: item.id_batch,
               varian: item.varian,
@@ -264,7 +274,7 @@ export function ProdukBulkUploadModal({
       <div className="space-y-4">
         <div className="bg-[#FAF5EB] rounded-2xl p-4 border border-[#EBDCC7]/70 flex items-center justify-between gap-3">
           <p className="text-xs font-bold text-[#636E72]">
-            Gunakan format kolom standar agar data &amp; varian terbaca otomatis.
+            Gunakan template v2 (sudah mendukung kolom nett &amp; nett_fee).
           </p>
           <button
             type="button"

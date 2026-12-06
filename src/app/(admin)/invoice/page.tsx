@@ -20,11 +20,11 @@ export default function InvoicePage() {
     [invoices, activeBatchId]
   )
 
-  const unbilled = useMemo(
+    const unbilled = useMemo(
     () =>
       (pesanan ?? []).filter(
         (p) =>
-          p.status_jastip === 'terkonfirmasi' &&
+          p.status_jastip === 'dapat_barang' &&
           p.id_pengiriman === null &&
           (activeBatchId === 'semua' || p.id_batch === activeBatchId)
       ),

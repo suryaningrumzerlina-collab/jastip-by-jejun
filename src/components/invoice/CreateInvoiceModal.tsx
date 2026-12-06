@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { createClient } from '@/lib/supabase/client'
 import { formatRupiah } from '@/lib/utils'
+import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
 import type {
   InvoiceWithRelations,
   Pemesan,
@@ -39,6 +40,8 @@ export function CreateInvoiceModal({
   const pemesanId = useId()
   const jasaId = useId()
   const ongkirId = useId()
+  const diskonId = useId()
+  const catatanDiskonId = useId()
   const jatuhTempoId = useId()
   const statusBayarId = useId()
   const dpId = useId()
@@ -47,6 +50,8 @@ export function CreateInvoiceModal({
   const [selectedPesananIds, setSelectedPesananIds] = useState<string[]>([])
   const [jasaPengiriman, setJasaPengiriman] = useState('')
   const [ongkir, setOngkir] = useState('0')
+  const [diskonInvoice, setDiskonInvoice] = useState('0')
+  const [catatanDiskon, setCatatanDiskon] = useState('')
   const [jatuhTempo, setJatuhTempo] = useState('')
   const [statusPembayaran, setStatusPembayaran] = useState<StatusPembayaran>('belum_lunas')
   const [nominalDp, setNominalDp] = useState('0')
@@ -54,7 +59,6 @@ export function CreateInvoiceModal({
   const [isSaving, setIsSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-  // Hitung jumlah item siap tagih per pemesan
   const readyCountByPemesan = useMemo(() => {
     const counts = new Map<string, number>()
     for (const p of unbilledPesanan) {
@@ -63,7 +67,6 @@ export function CreateInvoiceModal({
     return counts
   }, [unbilledPesanan])
 
-  // Daftar pesanan siap tagih milik pemesan terpilih
   const pemesanItems = useMemo(
     () => unbilledPesanan.filter((p) => p.id_pemesan === selectedPemesanId),
     [unbilledPesanan, selectedPemesanId]
@@ -75,6 +78,8 @@ export function CreateInvoiceModal({
       setSelectedPesananIds([])
       setJasaPengiriman('')
       setOngkir('0')
+      setDiskonInvoice('0')
+      setCatatanDiskon('')
       setJatuhTempo('')
       setStatusPembayaran('belum_lunas')
       setNominalDp('0')
@@ -85,7 +90,6 @@ export function CreateInvoiceModal({
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
-
     if (isOpen && !dialog.open) {
       dialog.showModal()
     } else if (!isOpen && dialog.open) {
@@ -93,7 +97,6 @@ export function CreateInvoiceModal({
     }
   }, [isOpen])
 
-  // Saat pemesan dipilih, otomatis centang semua pesanannya yang siap tagih
   function handleSelectPemesan(id: string) {
     setSelectedPemesanId(id)
     const ids = unbilledPesanan.filter((p) => p.id_pemesan === id).map((p) => p.id)
@@ -106,27 +109,35 @@ export function CreateInvoiceModal({
     )
   }
 
-  const hargaBundle = useMemo(() => {
-    return pemesanItems
-      .filter((item) => selectedPesananIds.includes(item.id))
-      .reduce((sum, item) => sum + item.harga_total, 0)
-  }, [pemesanItems, selectedPesananIds])
+  const selectedItems = useMemo(
+    () => pemesanItems.filter((item) => selectedPesananIds.includes(item.id)),
+    [pemesanItems, selectedPesananIds]
+  )
 
-  const totalFee = useMemo(() => {
-  return pemesanItems
-    .filter((item) => selectedPesananIds.includes(item.id))
-    .reduce((sum, item) => sum + (item.fee_total ?? 0), 0)
-}, [pemesanItems, selectedPesananIds])
+  // Subtotal barang yang sudah include fee per item
+  const hargaBundle = useMemo(() => {
+    return selectedItems.reduce(
+      (sum, item) => sum + hitungHargaTagihanPesanan(item).subtotalTagihan,
+      0
+    )
+  }, [selectedItems])
+
+  // Tetap simpan total_fee internal untuk keperluan report jika dibutuhkan
+  const totalFeeInternal = useMemo(
+    () => selectedItems.reduce((sum, item) => sum + (item.fee_total ?? 0), 0),
+    [selectedItems]
+  )
 
   const parsedOngkir = parseInt(ongkir.replace(/\D/g, ''), 10) || 0
-  const grandTotal = hargaBundle + totalFee + parsedOngkir
+  const parsedDiskon = parseInt(diskonInvoice.replace(/\D/g, ''), 10) || 0
+  const grandTotal = Math.max(0, hargaBundle - parsedDiskon) + parsedOngkir
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setErrorMsg(null)
 
     if (!selectedPemesanId) {
-      setErrorMsg('Pilih pemesan terlebih dahulu.')
+      setErrorMsg('Pilih customer terlebih dahulu.')
       return
     }
     if (selectedPesananIds.length === 0) {
@@ -139,15 +150,16 @@ export function CreateInvoiceModal({
 
     setIsSaving(true)
     try {
-      // 1. Buat baris invoice_pengiriman baru
       const { data: createdInv, error: invError } = await supabase
         .from('invoice_pengiriman')
         .insert({
           nomor_invoice: generateNomorInvoice(),
-          id_batch: pemesanItems.find((i) => selectedPesananIds.includes(i.id))?.id_batch ?? null,
-          total_fee: totalFee,
+          id_batch: selectedItems[0]?.id_batch ?? null,
           id_pemesan: selectedPemesanId,
           harga_bundle: hargaBundle,
+          total_fee: totalFeeInternal,
+          diskon_invoice: parsedDiskon,
+          catatan_diskon: catatanDiskon.trim() || null,
           jasa_pengiriman: jasaPengiriman.trim() || null,
           ongkir: parsedOngkir,
           nominal_dp: parsedDp,
@@ -163,7 +175,6 @@ export function CreateInvoiceModal({
 
       if (invError) throw invError
 
-      // 2. Ikat semua pesanan terpilih ke id_pengiriman baru
       const { error: linkError } = await supabase
         .from('pesanan')
         .update({ id_pengiriman: createdInv.id })
@@ -174,8 +185,7 @@ export function CreateInvoiceModal({
       onCreated(createdInv as unknown as InvoiceWithRelations, selectedPesananIds)
       onClose()
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gagal membuat invoice.'
-      setErrorMsg(msg)
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat invoice.')
     } finally {
       setIsSaving(false)
     }
@@ -219,23 +229,22 @@ export function CreateInvoiceModal({
           </div>
         )}
 
-        {/* Pilih Pemesan */}
         <div className="space-y-1.5">
           <label
             htmlFor={pemesanId}
             className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2"
           >
-            Pilih Pemesan *
+            Pilih Customer *
           </label>
           <select
             id={pemesanId}
             required
             value={selectedPemesanId}
             onChange={(e) => handleSelectPemesan(e.target.value)}
-            className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+            className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
           >
             <option value="" disabled>
-              Pilih jastiper...
+              Pilih customer...
             </option>
             {pemesanList.map((p) => {
               const count = readyCountByPemesan.get(p.id) ?? 0
@@ -248,23 +257,23 @@ export function CreateInvoiceModal({
           </select>
         </div>
 
-        {/* Checklist Pesanan Terkonfirmasi */}
         {selectedPemesanId && (
           <div className="space-y-2">
             <span className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2">
-              Pesanan Siap Tagih (Terkonfirmasi)
+              Pesanan Siap Tagih (Dapat Barang)
             </span>
 
             {pemesanItems.length === 0 ? (
               <div className="rounded-2xl bg-[#FAF5EB] border border-dashed border-[#EBDCC7] p-4 text-center">
                 <p className="text-xs font-bold text-[#636E72]">
-                  Belum ada pesanan berstatus &ldquo;Terkonfirmasi&rdquo; yang belum ditagihkan untuk pemesan ini.
+                  Belum ada pesanan berstatus &ldquo;Dapat Barang&rdquo; yang belum ditagihkan untuk customer ini.
                 </p>
               </div>
             ) : (
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                 {pemesanItems.map((item) => {
                   const checked = selectedPesananIds.includes(item.id)
+                  const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
                   return (
                     <label
                       key={item.id}
@@ -293,7 +302,7 @@ export function CreateInvoiceModal({
                         </div>
                       </div>
                       <span className="font-black text-xs text-[#2D3436] shrink-0">
-                        {formatRupiah(item.harga_total)}
+                        {formatRupiah(subtotalTagihan)}
                       </span>
                     </label>
                   )
@@ -302,6 +311,44 @@ export function CreateInvoiceModal({
             )}
           </div>
         )}
+
+        {/* Diskon Tambahan Manual Invoice */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label
+              htmlFor={diskonId}
+              className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#FF6B6B] pl-2"
+            >
+              Diskon Manual (Rp)
+            </label>
+            <input
+              id={diskonId}
+              type="text"
+              inputMode="numeric"
+              value={diskonInvoice}
+              onChange={(e) => setDiskonInvoice(e.target.value.replace(/\D/g, ''))}
+              placeholder="0"
+              className="w-full h-11 px-4 rounded-full bg-[#FF6B6B]/5 border border-[#FF6B6B]/30 text-sm font-bold text-[#2D3436]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor={catatanDiskonId}
+              className="block text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72] pl-2"
+            >
+              Ket. Diskon (Opsional)
+            </label>
+            <input
+              id={catatanDiskonId}
+              type="text"
+              value={catatanDiskon}
+              onChange={(e) => setCatatanDiskon(e.target.value)}
+              placeholder="Cth: Diskon pembulatan"
+              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
+            />
+          </div>
+        </div>
 
         {/* Jasa Pengiriman & Ongkir */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -318,7 +365,7 @@ export function CreateInvoiceModal({
               value={jasaPengiriman}
               onChange={(e) => setJasaPengiriman(e.target.value)}
               placeholder="Cth: JNE Reg / Paxel"
-              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
             />
           </div>
 
@@ -336,7 +383,7 @@ export function CreateInvoiceModal({
               value={ongkir}
               onChange={(e) => setOngkir(e.target.value.replace(/\D/g, ''))}
               placeholder="0"
-              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
             />
           </div>
         </div>
@@ -355,7 +402,7 @@ export function CreateInvoiceModal({
               type="date"
               value={jatuhTempo}
               onChange={(e) => setJatuhTempo(e.target.value)}
-              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
             />
           </div>
 
@@ -370,7 +417,7 @@ export function CreateInvoiceModal({
               id={statusBayarId}
               value={statusPembayaran}
               onChange={(e) => setStatusPembayaran(e.target.value as StatusPembayaran)}
-              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
             >
               <option value="belum_lunas">Belum Lunas</option>
               <option value="dp">DP (Uang Muka)</option>
@@ -394,21 +441,23 @@ export function CreateInvoiceModal({
               value={nominalDp}
               onChange={(e) => setNominalDp(e.target.value.replace(/\D/g, ''))}
               placeholder="0"
-              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436] focus:bg-white focus:border-[#4ECDC4]"
+              className="w-full h-11 px-4 rounded-full bg-[#FAF5EB]/60 border border-[#EBDCC7] text-sm font-bold text-[#2D3436]"
             />
           </div>
         )}
 
-        {/* Ringkasan Total */}
+        {/* Ringkasan Total (Tanpa Baris Total Fee Terpisah) */}
         <div className="bg-[#FAF5EB] rounded-2xl p-4 border border-[#EBDCC7]/70 space-y-1.5">
           <div className="flex justify-between text-xs font-bold text-[#636E72]">
-            <span>Total Barang ({selectedPesananIds.length} item)</span>
+            <span>Subtotal ({selectedPesananIds.length} item)</span>
             <span>{formatRupiah(hargaBundle)}</span>
           </div>
-          <div className="flex justify-between text-xs font-bold text-[#4ECDC4]">
-            <span>Total Fee Jastip</span>
-            <span>{formatRupiah(totalFee)}</span>
-          </div>
+          {parsedDiskon > 0 && (
+            <div className="flex justify-between text-xs font-bold text-[#FF6B6B]">
+              <span>Diskon{catatanDiskon ? ` (${catatanDiskon})` : ''}</span>
+              <span>- {formatRupiah(parsedDiskon)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-xs font-bold text-[#636E72]">
             <span>Ongkir</span>
             <span>{formatRupiah(parsedOngkir)}</span>

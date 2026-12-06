@@ -17,7 +17,7 @@ const MAIN_TABS = [
 
 const MASTER_LINKS = [
   { href: '/produk', label: 'Master Produk', icon: 'solar:box-bold' },
-  { href: '/pemesan', label: 'Kontak Jastiper', icon: 'solar:users-group-rounded-bold' },
+  { href: '/pemesan', label: 'Kontak Customer', icon: 'solar:users-group-rounded-bold' },
   { href: '/batch', label: 'Kelola Batch PO', icon: 'solar:calendar-bold' },
   { href: '/fee', label: 'Aturan Fee', icon: 'solar:tag-price-bold' },
 ] as const

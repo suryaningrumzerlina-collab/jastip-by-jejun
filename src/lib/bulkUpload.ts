@@ -39,11 +39,22 @@ export function parseNumericCell(raw?: string): number | null {
   return Number.isFinite(num) ? Math.round(num) : null
 }
 
+export function parseBooleanCell(raw?: string): boolean {
+  const val = (raw ?? '').trim().toLowerCase()
+  return val === 'true' || val === '1' || val === 'ya' || val === 'yes'
+}
+
 export function normalizeStatusJastip(raw?: string): StatusJastip {
   const val = (raw ?? '').trim().toLowerCase().replace(/\s+/g, '_')
-  if (val === 'dapat_barang' || val === 'dapat') return 'dapat_barang'
-  if (val === 'terkonfirmasi' || val === 'konfirmasi') return 'terkonfirmasi'
-  if (val === 'kosong_batal' || val === 'kosong' || val === 'batal') return 'kosong_batal'
+  if (val === 'order_konfirmasi' || val === 'order' || val === 'dalam_konfirmasi') {
+    return 'order_konfirmasi'
+  }
+  if (val === 'dapat_barang' || val === 'dapat' || val === 'terkonfirmasi') {
+    return 'dapat_barang'
+  }
+  if (val === 'kosong_batal' || val === 'kosong' || val === 'batal') {
+    return 'kosong_batal'
+  }
   return 'tercatat'
 }
 
@@ -51,7 +62,6 @@ export function parseOrderTimeCell(raw?: string): string {
   const trimmed = (raw ?? '').trim()
   if (!trimmed) return new Date().toISOString()
 
-  // Handle Excel serial date number (misal: 46356.39583)
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
     const serial = Number(trimmed)
     if (serial > 20000) {
@@ -111,23 +121,22 @@ export async function parseSpreadsheetFile(file: File): Promise<ParsedRow[]> {
 
 export function downloadProdukTemplate() {
   const ws = XLSX.utils.aoa_to_sheet([
-    ['brand', 'nama_barang', 'tipe_barang', 'harga_dasar', 'nama_varian', 'harga_varian', 'deskripsi', 'nama_batch'],
-    ['Uniqlo', 'AIRism Oversized T-Shirt', 'Reguler', 249000, 'Size M - Hitam', 249000, 'Kaos katun adem', 'IMBEX 2026'],
-    ['Uniqlo', 'AIRism Oversized T-Shirt', 'Reguler', 249000, 'Size L - Putih', 249000, 'Kaos katun adem', 'IMBEX 2026'],
-    ['Philips Avent', 'Electric Breast Pump', 'Electronic', 1850000, '', '', 'Pompa ASI elektrik', 'IMBEX 2026'],
+    ['brand', 'nama_barang', 'tipe_barang', 'harga_dasar', 'nett', 'nett_fee', 'nama_varian', 'harga_varian', 'deskripsi', 'nama_batch'],
+    ['Uniqlo', 'AIRism Oversized T-Shirt', 'Reguler', 249000, 'FALSE', 0, 'Size M - Hitam', 249000, 'Kaos katun adem', 'IMBEX 2026'],
+    ['Bugaboo', 'Butterfly Stroller Cabin', 'Bulky Besar', 7500000, 'TRUE', 150000, 'Forest Green', 7500000, 'Harga nett include fee dasar', 'IMBEX 2026'],
   ])
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Data_Produk')
-  XLSX.writeFile(wb, 'Template_Bulk_Upload_Produk_Jastip_by_Jejun.xlsx')
+  XLSX.writeFile(wb, 'Template_Bulk_Upload_Produk_v2.xlsx')
 }
 
 export function downloadPesananTemplate() {
   const ws = XLSX.utils.aoa_to_sheet([
-    ['nama_jastiper', 'no_wa', 'alamat', 'brand', 'nama_barang', 'tipe_barang', 'varian', 'qty', 'harga_satuan', 'status_jastip', 'catatan', 'order_time', 'nama_batch'],
-    ['Mama Kinara', '081234567890', 'Jl. Kemang Raya No. 10', 'Uniqlo', 'AIRism Oversized T-Shirt', 'Reguler', 'Size M - Hitam', 2, 249000, 'tercatat', 'Kalau habis ganti navy', '2026-11-30 09:30', 'IMBEX 2026'],
-    ['', '', 'Depok', 'Philips Avent', 'Electric Breast Pump', 'Electronic', '', 1, 1850000, 'dapat_barang', 'Contoh tanpa nama & WA', '2026-11-30 10:15', 'IMBEX 2026'],
+    ['nama_customer', 'no_wa', 'alamat', 'brand', 'nama_barang', 'tipe_barang', 'varian', 'qty', 'harga_satuan', 'diskon', 'nett', 'nett_fee', 'status_jastip', 'catatan', 'order_time', 'nama_batch'],
+    ['Mama Kinara', '081234567890', 'Jl. Kemang Raya No. 10', 'Uniqlo', 'AIRism Oversized T-Shirt', 'Reguler', 'Size M - Hitam', 2, 249000, 20000, 'FALSE', 0, 'tercatat', 'Diskon 20rb/item', '2026-11-30 09:30', 'IMBEX 2026'],
+    ['Bunda Rafi', '6285611223344', 'Jatiasih, Bekasi', 'Bugaboo', 'Butterfly Stroller Cabin', 'Bulky Besar', 'Forest Green', 1, 7500000, 0, 'TRUE', 150000, 'order_konfirmasi', 'Menunggu konfirmasi brand', '2026-11-30 10:15', 'IMBEX 2026'],
   ])
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Data_Pesanan')
-  XLSX.writeFile(wb, 'Template_Bulk_Upload_Pesanan_Jastip_by_Jejun.xlsx')
+  XLSX.writeFile(wb, 'Template_Bulk_Upload_Pesanan_v2.xlsx')
 }

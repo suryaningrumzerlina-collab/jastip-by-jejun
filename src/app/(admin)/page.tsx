@@ -10,10 +10,11 @@ import type { StatusJastip } from '@/types/database'
 
 const STATUS_BADGE: Record<StatusJastip, { label: string; color: string }> = {
   tercatat: { label: 'Tercatat', color: 'text-[#636E72] bg-[#F0E6D6]' },
-  dapat_barang: { label: 'Dapat Barang', color: 'text-[#2D3436] bg-[#FFE66D]' },
-  terkonfirmasi: { label: 'Terkonfirmasi', color: 'text-white bg-[#4ECDC4]' },
+  order_konfirmasi: { label: 'Order / Konfirmasi', color: 'text-[#2D3436] bg-[#C3AED6]/45' },
+  dapat_barang: { label: 'Dapat Barang', color: 'text-white bg-[#4ECDC4]' },
   kosong_batal: { label: 'Kosong/Batal', color: 'text-white bg-[#FF6B6B]' },
 }
+
 
 export default function DashboardPage() {
   const { activeBatchId } = useActiveBatch()
@@ -37,7 +38,7 @@ export default function DashboardPage() {
   const totalOmzet = pesananAktif.reduce((sum, p) => sum + p.harga_total, 0)
   const totalFee = pesananAktif.reduce((sum, p) => sum + (p.fee_total ?? 0), 0)
   const belumBeli = pesananList.filter((p) => p.status_jastip === 'tercatat').length
-  const siapKonfirmasi = pesananList.filter((p) => p.status_jastip === 'dapat_barang').length
+  const orderKonfirmasi = pesananList.filter((p) => p.status_jastip === 'order_konfirmasi').length
   const belumLunasCount = unpaidInvoices.length
 
   const recentPesanan = pesananList.slice(0, 5)
@@ -97,10 +98,10 @@ export default function DashboardPage() {
             <Icon icon="solar:chat-round-check-bold" width={26} height={26} />
           </div>
           <span className="font-black text-2xl text-[#2D3436] leading-none">
-            {siapKonfirmasi}
+            {orderKonfirmasi}
           </span>
           <span className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72] mt-2">
-            Konfirmasi
+            Order / Konfirmasi
           </span>
         </Link>
 
