@@ -47,6 +47,13 @@ const KIRIM_LABEL: Record<StatusPengiriman, string> = {
   selesai: 'Selesai',
 }
 
+function generateBatchNomorInvoice(offset: number): string {
+  const now = new Date()
+  const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`
+  const rand = Math.floor(1000 + Math.random() * 8000) + offset
+  return `INV-${ym}-${rand}`
+}
+
 export function InvoiceClient({
   initialInvoices,
   initialUnbilled,
@@ -64,7 +71,12 @@ export function InvoiceClient({
   const [previewItems, setPreviewItems] = useState<PesananWithRelations[]>([])
   const [loadingPreview, setLoadingPreview] = useState(false)
   const [sendingPdf, setSendingPdf] = useState(false)
+  const [copiedLink, setCopiedLink] = useState(false)
   const [pdfError, setPdfError] = useState<string | null>(null)
+
+  // Generate Massal
+  const [bulkGenOpen, setBulkGenOpen] = useState(false)
+  const [isBulkGenerating, setIsBulkGenerating] = useState(false)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [editingInvoice, setEditingInvoice] = useState<InvoiceWithRelations | null>(null)
@@ -83,6 +95,17 @@ export function InvoiceClient({
     onNew: () => setCreateOpen(true),
     onEscape: () => setSelectedInvoiceId(null),
   })
+
+  // Kelompokkan pesanan siap tagih per customer untuk Generate Massal
+  const unbilledByCustomer = useMemo(() => {
+    const map = new Map<string, PesananWithRelations[]>()
+    for (const item of unbilled) {
+      const list = map.get(item.id_pemesan) ?? []
+      list.push(item)
+      map.set(item.id_pemesan, list)
+    }
+    return Array.from(map.entries())
+  }, [unbilled])
 
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -105,6 +128,7 @@ export function InvoiceClient({
   )
 
   useEffect(() => {
+    setCopiedLink(false)
     if (!selectedInvoiceId) {
       setPreviewItems([])
       setPdfError(null)
@@ -153,6 +177,71 @@ export function InvoiceClient({
     setInvoices((prev) => prev.map((inv) => (inv.id === updated.id ? updated : inv)))
   }
 
+  async function handleBulkGenerateInvoices() {
+    if (unbilledByCustomer.length === 0) return
+    setIsBulkGenerating(true)
+
+    try {
+      const createdInvoices: InvoiceWithRelations[] = []
+      const processedPesananIds: string[] = []
+
+      for (let i = 0; i < unbilledByCustomer.length; i++) {
+        const [customerId, items] = unbilledByCustomer[i]
+        const hargaBundle = items.reduce(
+          (sum, it) => sum + hitungHargaTagihanPesanan(it).subtotalTagihan,
+          0
+        )
+        const totalFeeInternal = items.reduce((sum, it) => sum + (it.fee_total ?? 0), 0)
+
+        const { data: createdInv, error: invError } = await supabase
+          .from('invoice_pengiriman')
+          .insert({
+            nomor_invoice: generateBatchNomorInvoice(i),
+            id_batch: items[0]?.id_batch ?? null,
+            id_pemesan: customerId,
+            harga_bundle: hargaBundle,
+            total_fee: totalFeeInternal,
+            diskon_invoice: 0,
+            catatan_diskon: null,
+            jasa_pengiriman: null,
+            ongkir: 0,
+            nominal_dp: 0,
+            status_pembayaran: 'belum_lunas',
+            jatuh_tempo: null,
+            status_pengiriman: 'pengemasan',
+          })
+          .select(`
+            *,
+            pemesan:id_pemesan ( id, nama_jastiper, no_wa, alamat )
+          `)
+          .single()
+
+        if (invError || !createdInv) continue
+
+        const itemIds = items.map((it) => it.id)
+        const { error: linkError } = await supabase
+          .from('pesanan')
+          .update({ id_pengiriman: createdInv.id })
+          .in('id', itemIds)
+
+        if (!linkError) {
+          createdInvoices.push(createdInv as unknown as InvoiceWithRelations)
+          processedPesananIds.push(...itemIds)
+        }
+      }
+
+      if (createdInvoices.length > 0) {
+        setInvoices((prev) => [...createdInvoices, ...prev])
+        setUnbilled((prev) => prev.filter((p) => !processedPesananIds.includes(p.id)))
+        mutate('invoices')
+        mutate('pesanan')
+      }
+    } finally {
+      setIsBulkGenerating(false)
+      setBulkGenOpen(false)
+    }
+  }
+
   async function handleConfirmDelete() {
     if (!deletingInvoice) return
     setIsDeleting(true)
@@ -181,6 +270,13 @@ export function InvoiceClient({
     }
   }
 
+  async function handleCopyPublicLink(nomorInvoice: string) {
+    const url = `${window.location.origin}/cek-invoice?inv=${encodeURIComponent(nomorInvoice)}`
+    await navigator.clipboard.writeText(url)
+    setCopiedLink(true)
+    setTimeout(() => setCopiedLink(false), 2000)
+  }
+
   async function handleSendPdfWa(inv: InvoiceWithRelations) {
     if (!inv.pemesan?.no_wa || isMissingWa(inv.pemesan.no_wa)) return
     setSendingPdf(true)
@@ -191,6 +287,7 @@ export function InvoiceClient({
         inv.status_pembayaran === 'lunas'
           ? 0
           : Math.max(0, inv.harga_total - inv.nominal_dp)
+      const cekUrl = `${window.location.origin}/cek-invoice?inv=${encodeURIComponent(inv.nomor_invoice)}`
 
       const pesan = [
         `Halo Kak ${inv.pemesan.nama_jastiper}, berikut invoice Jastip by Jejun:`,
@@ -204,6 +301,9 @@ export function InvoiceClient({
         ``,
         `Download Invoice PDF:`,
         pdfUrl,
+        ``,
+        `Cek status & resi mandiri:`,
+        cekUrl,
       ]
         .filter(Boolean)
         .join('\n')
@@ -229,27 +329,41 @@ export function InvoiceClient({
         actionBadge={unbilled.length}
         onActionClick={() => setCreateOpen(true)}
       >
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-          {FILTER_CHIPS.map((chip) => {
-            const active = statusFilter === chip.value
-            return (
-              <button
-                key={chip.value}
-                type="button"
-                onClick={() => setStatusFilter(chip.value)}
-                className={`shrink-0 px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
-                  active
-                    ? 'bg-white text-[#FF6B6B] shadow-sm'
-                    : 'bg-white/75 text-[#636E72] hover:bg-white'
-                }`}
-              >
-                {active && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />
-                )}
-                {chip.label}
-              </button>
-            )
-          })}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+            {FILTER_CHIPS.map((chip) => {
+              const active = statusFilter === chip.value
+              return (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() => setStatusFilter(chip.value)}
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+                    active
+                      ? 'bg-white text-[#FF6B6B] shadow-sm'
+                      : 'bg-white/75 text-[#636E72] hover:bg-white'
+                  }`}
+                >
+                  {active && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />
+                  )}
+                  {chip.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Tombol Generate Massal 1-Klik */}
+          {unbilledByCustomer.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setBulkGenOpen(true)}
+              className="shrink-0 h-8 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Icon icon="solar:bolt-circle-bold" width={16} height={16} />
+              <span>Generate Semua ({unbilledByCustomer.length} Customer)</span>
+            </button>
+          )}
         </div>
       </StickyToolbar>
 
@@ -416,10 +530,24 @@ export function InvoiceClient({
               <button
                 type="button"
                 onClick={() => setEditingInvoice(selectedInvoice)}
-                className="h-9 px-3.5 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-3 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Icon icon="solar:pen-bold" width={15} height={15} className="text-[#4ECDC4]" />
-                Edit Ongkir / Diskon
+                Edit
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCopyPublicLink(selectedInvoice.nomor_invoice)}
+                className="h-9 px-3 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Icon
+                  icon={copiedLink ? 'solar:check-circle-bold' : 'solar:link-round-bold'}
+                  width={15}
+                  height={15}
+                  className="text-[#4ECDC4]"
+                />
+                {copiedLink ? 'Tersalin!' : 'Link Cek'}
               </button>
 
               {selectedInvoice.pemesan?.no_wa && !isMissingWa(selectedInvoice.pemesan.no_wa) && (
@@ -444,7 +572,7 @@ export function InvoiceClient({
                 className="h-9 px-3.5 rounded-full bg-[#FF6B6B] hover:bg-[#ff5252] text-white font-bold text-xs flex items-center gap-1.5"
               >
                 <Icon icon="solar:printer-bold" width={15} height={15} />
-                Halaman Cetak
+                Cetak
               </Link>
             </div>
 
@@ -593,6 +721,16 @@ export function InvoiceClient({
         invoice={editingInvoice}
         onClose={() => setEditingInvoice(null)}
         onUpdated={handleUpdated}
+      />
+
+      <ConfirmModal
+        isOpen={bulkGenOpen}
+        title="Generate Semua Invoice?"
+        message={`Akan dibuatkan ${unbilledByCustomer.length} draf invoice secara otomatis untuk ${unbilled.length} pesanan berstatus "Dapat Barang". Ongkir & diskon bisa diedit setelahnya melalui side panel.`}
+        confirmLabel="Ya, Generate"
+        isLoading={isBulkGenerating}
+        onConfirm={handleBulkGenerateInvoices}
+        onCancel={() => setBulkGenOpen(false)}
       />
 
       <ConfirmModal

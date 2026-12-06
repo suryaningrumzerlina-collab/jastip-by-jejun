@@ -17,6 +17,7 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
 
   const [pemesanList, setPemesanList] = useState<Pemesan[]>(initialPemesan)
   const [search, setSearch] = useState('')
+  const [onlyIncomplete, setOnlyIncomplete] = useState(false)
 
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null)
   const [mobileModalOpen, setMobileModalOpen] = useState(false)
@@ -41,6 +42,14 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
     onEscape: () => setSelectedContactId(null),
   })
 
+  const incompleteCount = useMemo(
+    () =>
+      pemesanList.filter(
+        (p) => isAnonymousName(p.nama_jastiper) || isMissingWa(p.no_wa)
+      ).length,
+    [pemesanList]
+  )
+
   const selectedContact = useMemo(
     () => pemesanList.find((p) => p.id === selectedContactId) ?? null,
     [pemesanList, selectedContactId]
@@ -59,6 +68,9 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
   const contactGroups = useMemo(() => {
     const q = search.trim().toLowerCase()
     const filtered = pemesanList.filter((p) => {
+      if (onlyIncomplete && !isAnonymousName(p.nama_jastiper) && !isMissingWa(p.no_wa)) {
+        return false
+      }
       if (!q) return true
       return (
         p.nama_jastiper.toLowerCase().includes(q) ||
@@ -79,7 +91,7 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
       map.set(letter, list)
     }
     return Array.from(map.entries())
-  }, [pemesanList, search])
+  }, [pemesanList, search, onlyIncomplete])
 
   function handleSelectContact(item: Pemesan) {
     setSelectedContactId(item.id)
@@ -243,7 +255,41 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
         actionLabel="Tambah"
         actionIcon="solar:user-plus-bold"
         onActionClick={handleOpenAdd}
-      />
+      >
+        {/* Filter Cepat: Semua vs Belum Lengkap */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOnlyIncomplete(false)}
+            className={`px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+              !onlyIncomplete
+                ? 'bg-white text-[#FF6B6B] shadow-sm'
+                : 'bg-white/75 text-[#636E72] hover:bg-white'
+            }`}
+          >
+            {!onlyIncomplete && <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B]" />}
+            Semua ({pemesanList.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOnlyIncomplete(true)}
+            className={`px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+              onlyIncomplete
+                ? 'bg-white text-[#FF6B6B] shadow-sm'
+                : 'bg-white/75 text-[#636E72] hover:bg-white'
+            }`}
+          >
+            {onlyIncomplete && <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />}
+            Belum Lengkap
+            {incompleteCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436] text-[10px] font-black leading-none">
+                {incompleteCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </StickyToolbar>
 
       {feedbackError && (
         <div
@@ -269,7 +315,11 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
           {contactGroups.length === 0 ? (
             <div className="bg-white rounded-[2rem] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/50">
               <p className="font-bold text-sm text-[#636E72]">
-                {search ? 'Kontak tidak ditemukan.' : 'Belum ada kontak customer tersimpan.'}
+                {onlyIncomplete
+                  ? 'Semua data customer sudah lengkap!'
+                  : search
+                    ? 'Kontak tidak ditemukan.'
+                    : 'Belum ada kontak customer tersimpan.'}
               </p>
             </div>
           ) : (
@@ -345,7 +395,7 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
 
         {/* Side Panel Detail Customer (Khusus Desktop) */}
         {selectedContact && (
-          <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-[175px] bg-white rounded-[2rem] p-6 shadow-[0_12px_40px_rgb(0,0,0,0.08)] border border-[#4ECDC4]/40 max-h-[calc(100dvh-195px)] overflow-y-auto">
+          <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-[220px] bg-white rounded-[2rem] p-6 shadow-[0_12px_40px_rgb(0,0,0,0.08)] border border-[#4ECDC4]/40 max-h-[calc(100dvh-240px)] overflow-y-auto">
             {renderContactDetailCard(selectedContact, () => setSelectedContactId(null))}
           </aside>
         )}

@@ -5,6 +5,7 @@ import { Icon } from '@iconify/react'
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { formatRupiah } from '@/lib/utils'
+import { normalizeBulkWa } from '@/lib/bulkUpload'
 import {
   DEFAULT_TIPE_BARANG,
   getDefaultSkemaName,
@@ -83,8 +84,16 @@ export function PesananFormModal({
   }, [activeBatchId, batchList])
 
   const [idBatch, setIdBatch] = useState('')
+  const [localPemesanList, setLocalPemesanList] = useState<Pemesan[]>(pemesanList)
   const [selectedPemesanIds, setSelectedPemesanIds] = useState<string[]>([])
   const [pemesanSearch, setPemesanSearch] = useState('')
+
+  // Inline Customer Baru
+  const [isNewCustomerMode, setIsNewCustomerMode] = useState(false)
+  const [newCustNama, setNewCustNama] = useState('')
+  const [newCustWa, setNewCustWa] = useState('')
+  const [newCustAlamat, setNewCustAlamat] = useState('')
+  const [savingCustomer, setSavingCustomer] = useState(false)
 
   const [selectedBrand, setSelectedBrand] = useState('semua')
   const [idProduk, setIdProduk] = useState('')
@@ -111,6 +120,10 @@ export function PesananFormModal({
 
   const [isSaving, setIsSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    setLocalPemesanList(pemesanList)
+  }, [pemesanList])
 
   const skemaOptions = useMemo(
     () => getSkemaListForBatch(idBatch, aturanFeeList),
@@ -154,17 +167,17 @@ export function PesananFormModal({
 
   const filteredPemesanList = useMemo(() => {
     const q = pemesanSearch.trim().toLowerCase()
-    if (!q) return pemesanList
-    return pemesanList.filter(
+    if (!q) return localPemesanList
+    return localPemesanList.filter(
       (p) =>
         p.nama_jastiper.toLowerCase().includes(q) ||
         p.no_wa.toLowerCase().includes(q)
     )
-  }, [pemesanList, pemesanSearch])
+  }, [localPemesanList, pemesanSearch])
 
   const selectedPemesanObjects = useMemo(
-    () => pemesanList.filter((p) => selectedPemesanIds.includes(p.id)),
-    [pemesanList, selectedPemesanIds]
+    () => localPemesanList.filter((p) => selectedPemesanIds.includes(p.id)),
+    [localPemesanList, selectedPemesanIds]
   )
 
   useEffect(() => {
@@ -173,6 +186,10 @@ export function PesananFormModal({
       setIdBatch(targetBatch)
       setSelectedPemesanIds(initialData?.id_pemesan ? [initialData.id_pemesan] : [])
       setPemesanSearch('')
+      setIsNewCustomerMode(false)
+      setNewCustNama('')
+      setNewCustWa('')
+      setNewCustAlamat('')
       setSelectedBrand(
         initialData?.produk?.brand?.trim()
           ? initialData.produk.brand.trim()
@@ -212,6 +229,42 @@ export function PesananFormModal({
       dialog.close()
     }
   }, [isOpen])
+
+  async function handleSaveInlineCustomer() {
+    if (!newCustNama.trim()) {
+      setErrorMsg('Nama customer baru wajib diisi.')
+      return
+    }
+    setErrorMsg(null)
+    setSavingCustomer(true)
+    try {
+      const { data, error } = await supabase
+        .from('pemesan')
+        .insert({
+          nama_jastiper: newCustNama.trim(),
+          no_wa: normalizeBulkWa(newCustWa),
+          alamat: newCustAlamat.trim() || null,
+        })
+        .select()
+        .single()
+
+      if (error) throw error
+      const created = data as Pemesan
+      setLocalPemesanList((prev) => [created, ...prev])
+      setSelectedPemesanIds((prev) =>
+        isEditMode ? [created.id] : [...prev, created.id]
+      )
+      setNewCustNama('')
+      setNewCustWa('')
+      setNewCustAlamat('')
+      setIsNewCustomerMode(false)
+      mutate('pemesan')
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menambah customer.')
+    } finally {
+      setSavingCustomer(false)
+    }
+  }
 
   function recalculateFee(overrides?: {
     harga?: number
@@ -441,7 +494,6 @@ export function PesananFormModal({
 
         if (error) throw error
 
-        // Sinkronisasi otomatis total invoice jika pesanan sudah masuk invoice
         if (initialData.id_pengiriman) {
           await syncInvoiceTotals(initialData.id_pengiriman)
           mutate('invoices')
@@ -545,21 +597,78 @@ export function PesananFormModal({
           </select>
         </div>
 
-        {/* Multi-Customer + Search */}
+        {/* Multi-Customer + Search + Inline Customer Baru */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between pl-2 pr-1">
+          <div className="flex items-center justify-between pl-2 pr-1 gap-2">
             <label
               htmlFor={pemesanSearchId}
               className="text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72]"
             >
               {isEditMode ? 'Customer *' : 'Pilih Customer (Bisa > 1) *'}
             </label>
-            {selectedPemesanIds.length > 0 && (
-              <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#4ECDC4]/15 text-[#4ECDC4]">
-                {selectedPemesanIds.length} dipilih
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              {selectedPemesanIds.length > 0 && (
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-[#4ECDC4]/15 text-[#4ECDC4]">
+                  {selectedPemesanIds.length} dipilih
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsNewCustomerMode((prev) => !prev)}
+                className={`h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                  isNewCustomerMode
+                    ? 'bg-[#FF6B6B]/10 text-[#FF6B6B]'
+                    : 'bg-[#4ECDC4]/15 text-[#4ECDC4] hover:bg-[#4ECDC4]/25'
+                }`}
+              >
+                <Icon
+                  icon={isNewCustomerMode ? 'solar:close-circle-bold' : 'solar:user-plus-bold'}
+                  width={13}
+                  height={13}
+                />
+                {isNewCustomerMode ? 'Tutup' : 'Customer Baru'}
+              </button>
+            </div>
           </div>
+
+          {/* Form Inline Customer Baru */}
+          {isNewCustomerMode && (
+            <div className="bg-[#FAF5EB]/80 rounded-2xl p-3.5 border border-[#4ECDC4]/40 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={newCustNama}
+                  onChange={(e) => setNewCustNama(e.target.value)}
+                  placeholder="Nama Customer *"
+                  className="h-9 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
+                />
+                <input
+                  type="tel"
+                  value={newCustWa}
+                  onChange={(e) => setNewCustWa(e.target.value)}
+                  placeholder="No. WA (Opsional, 08...)"
+                  className="h-9 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCustAlamat}
+                  onChange={(e) => setNewCustAlamat(e.target.value)}
+                  placeholder="Alamat (Opsional)"
+                  className="flex-1 h-9 px-3.5 rounded-full bg-white border border-[#EBDCC7] text-xs font-bold text-[#2D3436]"
+                />
+                <button
+                  type="button"
+                  disabled={savingCustomer || !newCustNama.trim()}
+                  onClick={handleSaveInlineCustomer}
+                  className="h-9 px-4 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  {savingCustomer ? '...' : 'Simpan & Pilih'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {selectedPemesanObjects.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -599,7 +708,7 @@ export function PesananFormModal({
           <div className="max-h-32 overflow-y-auto rounded-2xl border border-[#EBDCC7] bg-[#FAF5EB]/40 divide-y divide-[#EBDCC7]/40">
             {filteredPemesanList.length === 0 ? (
               <p className="p-3 text-center text-xs font-bold text-[#636E72]">
-                Customer tidak ditemukan.
+                Customer tidak ditemukan. Klik &ldquo;Customer Baru&rdquo; di atas.
               </p>
             ) : (
               filteredPemesanList.map((p) => {

@@ -30,15 +30,17 @@ interface PesananClientProps {
   produkList: Produk[]
 }
 
+type FilterOption = StatusJastip | 'semua' | 'belum_lengkap'
 type SortOption = 'waktu_desc' | 'waktu_asc' | 'nama_asc'
 type ViewMode = 'card' | 'table'
 
-const FILTER_CHIPS: { value: StatusJastip | 'semua'; label: string }[] = [
+const FILTER_CHIPS: { value: FilterOption; label: string }[] = [
   { value: 'semua', label: 'Semua' },
   { value: 'tercatat', label: 'Tercatat' },
   { value: 'order_konfirmasi', label: 'Order / Konfirmasi' },
   { value: 'dapat_barang', label: 'Dapat Barang' },
   { value: 'kosong_batal', label: 'Kosong/Batal' },
+  { value: 'belum_lengkap', label: 'Belum Lengkap' },
 ]
 
 const STATUS_STYLE: Record<StatusJastip, { label: string; badge: string }> = {
@@ -58,11 +60,16 @@ export function PesananClient({
   const { activeBatchId, activeBatch } = useActiveBatch()
 
   const [pesananList, setPesananList] = useState<PesananWithRelations[]>(initialPesanan)
-  const [statusFilter, setStatusFilter] = useState<StatusJastip | 'semua'>('semua')
+  const [statusFilter, setStatusFilter] = useState<FilterOption>('semua')
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<SortOption>('waktu_desc')
   const [viewMode, setViewMode] = useState<ViewMode>('card')
   const [visibleCount, setVisibleCount] = useState(48)
+
+  // Bulk Action Selection
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [isBulkWorking, setIsBulkWorking] = useState(false)
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
 
   const [formOpen, setFormOpen] = useState(false)
   const [bulkOpen, setBulkOpen] = useState(false)
@@ -80,6 +87,7 @@ export function PesananClient({
 
   useEffect(() => {
     setVisibleCount(48)
+    setSelectedIds([])
   }, [statusFilter, search, sortBy])
 
   function handleOpenAdd() {
@@ -89,13 +97,31 @@ export function PesananClient({
 
   useDesktopShortcuts({
     onNew: () => handleOpenAdd(),
+    onEscape: () => setSelectedIds([]),
   })
+
+  const incompleteCount = useMemo(
+    () =>
+      pesananList.filter(
+        (item) =>
+          isAnonymousName(item.pemesan?.nama_jastiper) ||
+          isMissingWa(item.pemesan?.no_wa)
+      ).length,
+    [pesananList]
+  )
 
   const filteredPesanan = useMemo(() => {
     const q = search.trim().toLowerCase()
     const filtered = pesananList.filter((item) => {
-      const matchStatus = statusFilter === 'semua' || item.status_jastip === statusFilter
-      if (!matchStatus) return false
+      if (statusFilter === 'belum_lengkap') {
+        const incomplete =
+          isAnonymousName(item.pemesan?.nama_jastiper) ||
+          isMissingWa(item.pemesan?.no_wa)
+        if (!incomplete) return false
+      } else if (statusFilter !== 'semua' && item.status_jastip !== statusFilter) {
+        return false
+      }
+
       if (!q) return true
       return (
         (item.pemesan?.nama_jastiper ?? '').toLowerCase().includes(q) ||
@@ -121,6 +147,77 @@ export function PesananClient({
     () => filteredPesanan.slice(0, visibleCount),
     [filteredPesanan, visibleCount]
   )
+
+  const allDisplayedSelected =
+    displayedPesanan.length > 0 &&
+    displayedPesanan.every((item) => selectedIds.includes(item.id))
+
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
+
+  function toggleSelectAllDisplayed() {
+    if (allDisplayedSelected) {
+      setSelectedIds([])
+    } else {
+      setSelectedIds(displayedPesanan.map((item) => item.id))
+    }
+  }
+
+  async function handleBulkStatus(nextStatus: StatusJastip) {
+    if (selectedIds.length === 0) return
+    setIsBulkWorking(true)
+    try {
+      const { error } = await supabase
+        .from('pesanan')
+        .update({ status_jastip: nextStatus })
+        .in('id', selectedIds)
+
+      if (!error) {
+        setPesananList((prev) =>
+          prev.map((p) =>
+            selectedIds.includes(p.id) ? { ...p, status_jastip: nextStatus } : p
+          )
+        )
+        setSelectedIds([])
+        mutate('pesanan')
+      }
+    } finally {
+      setIsBulkWorking(false)
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIds.length === 0) return
+    setIsBulkWorking(true)
+    try {
+      const affectedInvoiceIds = Array.from(
+        new Set(
+          pesananList
+            .filter((p) => selectedIds.includes(p.id) && p.id_pengiriman)
+            .map((p) => p.id_pengiriman as string)
+        )
+      )
+
+      const { error } = await supabase.from('pesanan').delete().in('id', selectedIds)
+
+      if (!error) {
+        for (const invId of affectedInvoiceIds) {
+          await syncInvoiceTotals(invId)
+        }
+        if (affectedInvoiceIds.length > 0) mutate('invoices')
+
+        setPesananList((prev) => prev.filter((p) => !selectedIds.includes(p.id)))
+        setSelectedIds([])
+        mutate('pesanan')
+      }
+    } finally {
+      setIsBulkWorking(false)
+      setBulkDeleteOpen(false)
+    }
+  }
 
   function handleOpenEdit(item: PesananWithRelations) {
     setEditingPesanan(item)
@@ -216,6 +313,7 @@ export function PesananClient({
       const { error } = await query
       if (!error) {
         setPesananList([])
+        setSelectedIds([])
         mutate('pesanan')
       }
     } finally {
@@ -257,6 +355,11 @@ export function PesananClient({
                 >
                   {active && <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />}
                   {chip.label}
+                  {chip.value === 'belum_lengkap' && incompleteCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436] text-[10px] font-black leading-none">
+                      {incompleteCount}
+                    </span>
+                  )}
                 </button>
               )
             })}
@@ -334,6 +437,68 @@ export function PesananClient({
             </div>
           </div>
         </div>
+
+        {/* Bulk Action Bar (Muncul saat >= 1 pesanan dipilih) */}
+        {selectedIds.length > 0 && (
+          <div className="bg-[#2D3436] text-white rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap shadow-md">
+            <div className="flex items-center gap-2.5">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#4ECDC4] text-white text-xs font-black">
+                {selectedIds.length} dipilih
+              </span>
+              <button
+                type="button"
+                onClick={toggleSelectAllDisplayed}
+                className="text-xs font-bold text-[#FFE66D] hover:underline cursor-pointer"
+              >
+                {allDisplayedSelected ? 'Batal Semua' : 'Pilih Semua'}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => handleBulkStatus('order_konfirmasi')}
+                className="h-8 px-3 rounded-full bg-[#C3AED6] text-[#2D3436] font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                Order/Konf.
+              </button>
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => handleBulkStatus('dapat_barang')}
+                className="h-8 px-3 rounded-full bg-[#4ECDC4] text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                Dapat Barang
+              </button>
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => handleBulkStatus('kosong_batal')}
+                className="h-8 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                Kosong
+              </button>
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => setBulkDeleteOpen(true)}
+                className="h-8 px-3 rounded-full bg-[#FF6B6B] text-white font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Icon icon="solar:trash-bin-trash-bold" width={14} height={14} />
+                Hapus
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                aria-label="Tutup pilihan"
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <Icon icon="solar:close-circle-bold" width={16} height={16} />
+              </button>
+            </div>
+          </div>
+        )}
       </StickyToolbar>
 
       {/* Konten Pesanan */}
@@ -344,11 +509,11 @@ export function PesananClient({
           </p>
         </div>
       ) : viewMode === 'card' ? (
-        /* GRID 1 -> 2 -> 3 -> 4 KOLOM */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 items-start">
           {displayedPesanan.map((item) => {
             const st = STATUS_STYLE[item.status_jastip] ?? STATUS_STYLE.tercatat
             const isBusy = updatingId === item.id
+            const isChecked = selectedIds.includes(item.id)
             const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
             const missingWa = isMissingWa(item.pemesan?.no_wa)
             const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
@@ -356,18 +521,30 @@ export function PesananClient({
             return (
               <details
                 key={item.id}
-                className="group bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden"
+                className={`group bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border overflow-hidden transition-all ${
+                  isChecked ? 'border-[#4ECDC4] ring-2 ring-[#4ECDC4]/20' : 'border-[#EBDCC7]/50'
+                }`}
               >
                 <summary className="list-none cursor-pointer p-4 flex flex-col gap-2 select-none">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-black text-base text-[#2D3436] block truncate">
-                        {item.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
-                      </span>
-                      <p className="text-xs font-bold text-[#636E72] truncate mt-0.5">
-                        {item.produk?.nama_barang ?? 'Produk'}
-                        {item.varian_dipilih ? ` (${item.varian_dipilih})` : ''} &times; {item.qty}
-                      </p>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleSelect(item.id)}
+                        aria-label={`Pilih pesanan ${item.pemesan?.nama_jastiper ?? ''}`}
+                        className="w-4 h-4 mt-1 accent-[#4ECDC4] shrink-0 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <span className="font-black text-base text-[#2D3436] block truncate">
+                          {item.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
+                        </span>
+                        <p className="text-xs font-bold text-[#636E72] truncate mt-0.5">
+                          {item.produk?.nama_barang ?? 'Produk'}
+                          {item.varian_dipilih ? ` (${item.varian_dipilih})` : ''} &times; {item.qty}
+                        </p>
+                      </div>
                     </div>
                     <Icon
                       icon="solar:alt-arrow-down-bold"
@@ -494,13 +671,21 @@ export function PesananClient({
           })}
         </div>
       ) : (
-        /* TABEL FULL-WIDTH + SCROLL INTERNAL & HEADER STICKY */
         <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden">
           <div className="overflow-auto max-h-[calc(100dvh-270px)]">
             <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 z-10 bg-[#FAF5EB] shadow-[0_1px_0_#EBDCC7]">
                 <tr className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
-                  <th className="py-3.5 pl-5 pr-2">Customer</th>
+                  <th className="py-3.5 pl-4 pr-2 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allDisplayedSelected}
+                      onChange={toggleSelectAllDisplayed}
+                      aria-label="Pilih semua pesanan"
+                      className="w-4 h-4 accent-[#4ECDC4] cursor-pointer"
+                    />
+                  </th>
+                  <th className="py-3.5 px-2">Customer</th>
                   <th className="py-3.5 px-2">Brand</th>
                   <th className="py-3.5 px-2">Barang &amp; Varian</th>
                   <th className="py-3.5 px-2 text-center">Qty</th>
@@ -514,13 +699,26 @@ export function PesananClient({
               <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
                 {displayedPesanan.map((item) => {
                   const st = STATUS_STYLE[item.status_jastip] ?? STATUS_STYLE.tercatat
+                  const isChecked = selectedIds.includes(item.id)
                   const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
                   const missingWa = isMissingWa(item.pemesan?.no_wa)
                   const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
 
                   return (
-                    <tr key={item.id} className="hover:bg-[#FAF5EB]/40">
-                      <td className="py-3 pl-5 pr-2 whitespace-nowrap">
+                    <tr
+                      key={item.id}
+                      className={isChecked ? 'bg-[#4ECDC4]/10' : 'hover:bg-[#FAF5EB]/40'}
+                    >
+                      <td className="py-3 pl-4 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelect(item.id)}
+                          aria-label={`Pilih ${item.pemesan?.nama_jastiper ?? ''}`}
+                          className="w-4 h-4 accent-[#4ECDC4] cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3 px-2 whitespace-nowrap">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-black">
                             {item.pemesan?.nama_jastiper ?? '-'}
@@ -651,6 +849,15 @@ export function PesananClient({
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeletingPesanan(null)}
+      />
+
+      <ConfirmModal
+        isOpen={bulkDeleteOpen}
+        title={`Hapus ${selectedIds.length} Pesanan?`}
+        message={`${selectedIds.length} pesanan terpilih akan dihapus permanen. Total invoice terkait akan otomatis dihitung ulang.`}
+        isLoading={isBulkWorking}
+        onConfirm={handleBulkDelete}
+        onCancel={() => setBulkDeleteOpen(false)}
       />
 
       <ConfirmModal
