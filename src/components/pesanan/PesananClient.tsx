@@ -9,6 +9,7 @@ import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
 import { syncInvoiceTotals } from '@/lib/invoiceSync'
 import { isAnonymousName, isMissingWa } from '@/lib/bulkUpload'
 import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
+import { useDesktopShortcuts } from '@/hooks/useDesktopShortcuts'
 import { exportPesananToExcel } from '@/lib/exportData'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { PesananFormModal } from './PesananFormModal'
@@ -61,6 +62,7 @@ export function PesananClient({
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<SortOption>('waktu_desc')
   const [viewMode, setViewMode] = useState<ViewMode>('card')
+  const [visibleCount, setVisibleCount] = useState(48)
 
   const [formOpen, setFormOpen] = useState(false)
   const [bulkOpen, setBulkOpen] = useState(false)
@@ -75,6 +77,19 @@ export function PesananClient({
   useEffect(() => {
     setPesananList(initialPesanan)
   }, [initialPesanan])
+
+  useEffect(() => {
+    setVisibleCount(48)
+  }, [statusFilter, search, sortBy])
+
+  function handleOpenAdd() {
+    setEditingPesanan(null)
+    setFormOpen(true)
+  }
+
+  useDesktopShortcuts({
+    onNew: () => handleOpenAdd(),
+  })
 
   const filteredPesanan = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -102,10 +117,10 @@ export function PesananClient({
     })
   }, [pesananList, statusFilter, search, sortBy])
 
-  function handleOpenAdd() {
-    setEditingPesanan(null)
-    setFormOpen(true)
-  }
+  const displayedPesanan = useMemo(
+    () => filteredPesanan.slice(0, visibleCount),
+    [filteredPesanan, visibleCount]
+  )
 
   function handleOpenEdit(item: PesananWithRelations) {
     setEditingPesanan(item)
@@ -216,7 +231,7 @@ export function PesananClient({
         title="Daftar Pesanan"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Cari nama customer atau barang..."
+        searchPlaceholder="Cari nama customer atau barang... (Tekan /)"
         actionLabel="Catat"
         actionIcon="solar:add-circle-bold"
         onActionClick={handleOpenAdd}
@@ -331,7 +346,7 @@ export function PesananClient({
       ) : viewMode === 'card' ? (
         /* GRID 1 -> 2 -> 3 -> 4 KOLOM */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 items-start">
-          {filteredPesanan.map((item) => {
+          {displayedPesanan.map((item) => {
             const st = STATUS_STYLE[item.status_jastip] ?? STATUS_STYLE.tercatat
             const isBusy = updatingId === item.id
             const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
@@ -497,7 +512,7 @@ export function PesananClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
-                {filteredPesanan.map((item) => {
+                {displayedPesanan.map((item) => {
                   const st = STATUS_STYLE[item.status_jastip] ?? STATUS_STYLE.tercatat
                   const anonName = isAnonymousName(item.pemesan?.nama_jastiper)
                   const missingWa = isMissingWa(item.pemesan?.no_wa)
@@ -589,6 +604,19 @@ export function PesananClient({
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Tombol Muat Lebih Banyak */}
+      {filteredPesanan.length > visibleCount && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((prev) => prev + 48)}
+            className="h-11 px-6 rounded-full bg-white hover:bg-[#FAF5EB] border border-[#EBDCC7] text-xs font-black text-[#2D3436] shadow-xs cursor-pointer"
+          >
+            Muat Lebih Banyak ({filteredPesanan.length - visibleCount} tersisa)
+          </button>
         </div>
       )}
 

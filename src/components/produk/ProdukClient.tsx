@@ -6,6 +6,7 @@ import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { formatRupiah } from '@/lib/utils'
 import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
+import { useDesktopShortcuts } from '@/hooks/useDesktopShortcuts'
 import { exportProdukToExcel } from '@/lib/exportData'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { ProdukFormModal } from './ProdukFormModal'
@@ -24,6 +25,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
   const [groupByBrand, setGroupByBrand] = useState(false)
   const [openBrandFolder, setOpenBrandFolder] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>('card')
+  const [visibleCount, setVisibleCount] = useState(48)
 
   const [formOpen, setFormOpen] = useState(false)
   const [bulkOpen, setBulkOpen] = useState(false)
@@ -38,6 +40,20 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
   useEffect(() => {
     setProdukList(initialProduk)
   }, [initialProduk])
+
+  useEffect(() => {
+    setVisibleCount(48)
+  }, [search, groupByBrand, viewMode, activeBatchId])
+
+  function handleOpenAdd() {
+    setEditingProduk(null)
+    setFormOpen(true)
+  }
+
+  useDesktopShortcuts({
+    onNew: () => handleOpenAdd(),
+    onEscape: () => setOpenBrandFolder(null),
+  })
 
   const batchScopedProduk = useMemo(
     () =>
@@ -57,6 +73,11 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
     )
   }, [batchScopedProduk, search])
 
+  const displayedProduk = useMemo(
+    () => filteredProduk.slice(0, visibleCount),
+    [filteredProduk, visibleCount]
+  )
+
   const brandFolders = useMemo(() => {
     const map = new Map<string, Produk[]>()
     for (const item of filteredProduk) {
@@ -72,11 +93,6 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
     if (!openBrandFolder) return []
     return brandFolders.find(([name]) => name === openBrandFolder)?.[1] ?? []
   }, [brandFolders, openBrandFolder])
-
-  function handleOpenAdd() {
-    setEditingProduk(null)
-    setFormOpen(true)
-  }
 
   function handleOpenEdit(item: Produk) {
     setEditingProduk(item)
@@ -238,7 +254,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         title="Daftar Produk"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Cari nama barang atau brand..."
+        searchPlaceholder="Cari nama barang atau brand... (Tekan /)"
         actionLabel="Tambah"
         actionIcon="solar:add-circle-bold"
         onActionClick={handleOpenAdd}
@@ -364,7 +380,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
-                {filteredProduk.map((item) => {
+                {displayedProduk.map((item) => {
                   const varianCount = Array.isArray(item.varian) ? item.varian.length : 0
                   return (
                     <tr key={item.id} className="hover:bg-[#FAF5EB]/40">
@@ -464,7 +480,20 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
       ) : (
         /* GRID CARD STANDAR 3-4 KOLOM */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-          {filteredProduk.map(renderProdukCard)}
+          {displayedProduk.map(renderProdukCard)}
+        </div>
+      )}
+
+      {/* Tombol Muat Lebih Banyak */}
+      {!groupByBrand && filteredProduk.length > visibleCount && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((prev) => prev + 48)}
+            className="h-11 px-6 rounded-full bg-white hover:bg-[#FAF5EB] border border-[#EBDCC7] text-xs font-black text-[#2D3436] shadow-xs cursor-pointer"
+          >
+            Muat Lebih Banyak ({filteredProduk.length - visibleCount} tersisa)
+          </button>
         </div>
       )}
 

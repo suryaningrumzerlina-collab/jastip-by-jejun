@@ -9,6 +9,7 @@ import { buildWaLink, formatRupiah } from '@/lib/utils'
 import { isMissingWa } from '@/lib/bulkUpload'
 import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
 import { generateAndUploadInvoicePdf } from '@/lib/invoicePdf'
+import { useDesktopShortcuts } from '@/hooks/useDesktopShortcuts'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { CreateInvoiceModal } from './CreateInvoiceModal'
 import { EditInvoiceModal } from './EditInvoiceModal'
@@ -70,6 +71,19 @@ export function InvoiceClient({
   const [deletingInvoice, setDeletingInvoice] = useState<InvoiceWithRelations | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
+  useEffect(() => {
+    setInvoices(initialInvoices)
+  }, [initialInvoices])
+
+  useEffect(() => {
+    setUnbilled(initialUnbilled)
+  }, [initialUnbilled])
+
+  useDesktopShortcuts({
+    onNew: () => setCreateOpen(true),
+    onEscape: () => setSelectedInvoiceId(null),
+  })
+
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase()
     return invoices.filter((inv) => {
@@ -85,7 +99,6 @@ export function InvoiceClient({
     })
   }, [invoices, statusFilter, search])
 
-  // Ambil objek invoice terbaru dari state `invoices` agar otomatis live-update saat diedit
   const selectedInvoice = useMemo(
     () => invoices.find((inv) => inv.id === selectedInvoiceId) ?? null,
     [invoices, selectedInvoiceId]
@@ -210,7 +223,7 @@ export function InvoiceClient({
         title="Daftar Invoice"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Cari nomor invoice, customer, atau resi..."
+        searchPlaceholder="Cari nomor invoice, customer, atau resi... (Tekan /)"
         actionLabel="Buat"
         actionIcon="solar:bill-check-bold"
         actionBadge={unbilled.length}
@@ -242,7 +255,6 @@ export function InvoiceClient({
 
       {/* Layout Split Desktop: Grid Invoice (Kiri) + Side Panel Preview (Kanan) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* KOLOM KIRI: Daftar Kartu Invoice */}
         <div className={selectedInvoice ? 'lg:col-span-7' : 'lg:col-span-12'}>
           {filteredInvoices.length === 0 ? (
             <div className="bg-white rounded-[2rem] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/50">
@@ -277,7 +289,6 @@ export function InvoiceClient({
                         : 'border-[#EBDCC7]/50'
                     }`}
                   >
-                    {/* Header Kartu */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-[11px] font-black uppercase tracking-[0.1em] text-[#4ECDC4]">
@@ -300,7 +311,6 @@ export function InvoiceClient({
                       </div>
                     </div>
 
-                    {/* Ringkasan Nominal & Info Diskon */}
                     <div className="bg-[#FAF5EB]/70 rounded-2xl p-3 space-y-1 text-xs font-bold">
                       <div className="flex justify-between text-[#636E72]">
                         <span>Total Tagihan</span>
@@ -328,10 +338,8 @@ export function InvoiceClient({
                       )}
                     </div>
 
-                    {/* Tombol Aksi */}
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-1.5">
-                        {/* Desktop: Buka Side Panel Preview */}
                         <button
                           type="button"
                           onClick={() =>
@@ -347,7 +355,6 @@ export function InvoiceClient({
                           {isSelected ? 'Tutup' : 'Preview'}
                         </button>
 
-                        {/* Mobile: Buka Halaman Detail Penuh */}
                         <Link
                           href={`/invoice/${inv.id}`}
                           className="lg:hidden h-9 px-3.5 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5"
@@ -387,7 +394,6 @@ export function InvoiceClient({
         {/* KOLOM KANAN: Side Panel Preview Invoice (Desktop) */}
         {selectedInvoice && (
           <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-[225px] bg-white rounded-[2rem] p-6 shadow-[0_12px_40px_rgb(0,0,0,0.08)] border border-[#4ECDC4]/40 space-y-5 max-h-[calc(100dvh-245px)] overflow-y-auto">
-            {/* Header Side Panel */}
             <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#EBDCC7]">
               <div>
                 <p className="font-black text-xl text-[#FF6B6B]">Jastip by Jejun</p>
@@ -406,7 +412,6 @@ export function InvoiceClient({
               </button>
             </div>
 
-            {/* Aksi Cepat Side Panel */}
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
@@ -449,7 +454,6 @@ export function InvoiceClient({
               </div>
             )}
 
-            {/* Info Customer & Kurir */}
             <div className="grid grid-cols-2 gap-3 text-xs font-bold">
               <div className="bg-[#FAF5EB]/70 rounded-2xl p-3 space-y-0.5">
                 <p className="text-[10px] font-black uppercase text-[#636E72]">Customer</p>
@@ -476,7 +480,6 @@ export function InvoiceClient({
               </div>
             </div>
 
-            {/* Tabel Item Live: Barang | Qty | Harga | Fee | Subtotal */}
             {loadingPreview ? (
               <div className="py-8 text-center text-xs font-bold text-[#636E72]">
                 Memuat rincian item...
@@ -529,7 +532,6 @@ export function InvoiceClient({
               </div>
             )}
 
-            {/* Ringkasan Biaya (Live-Update setelah Edit) */}
             <div className="border-t-2 border-[#EBDCC7] pt-3.5 space-y-1.5 text-xs font-bold text-[#636E72]">
               <div className="flex justify-between">
                 <span>Subtotal</span>

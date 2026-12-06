@@ -5,6 +5,7 @@ import { Icon } from '@iconify/react'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink } from '@/lib/utils'
 import { isAnonymousName, isMissingWa } from '@/lib/bulkUpload'
+import { useDesktopShortcuts } from '@/hooks/useDesktopShortcuts'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { PemesanFormModal } from './PemesanFormModal'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -25,6 +26,20 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
   const [deletingPemesan, setDeletingPemesan] = useState<Pemesan | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [feedbackError, setFeedbackError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setPemesanList(initialPemesan)
+  }, [initialPemesan])
+
+  function handleOpenAdd() {
+    setEditingPemesan(null)
+    setFormOpen(true)
+  }
+
+  useDesktopShortcuts({
+    onNew: () => handleOpenAdd(),
+    onEscape: () => setSelectedContactId(null),
+  })
 
   const selectedContact = useMemo(
     () => pemesanList.find((p) => p.id === selectedContactId) ?? null,
@@ -71,11 +86,6 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setMobileModalOpen(true)
     }
-  }
-
-  function handleOpenAdd() {
-    setEditingPemesan(null)
-    setFormOpen(true)
   }
 
   function handleOpenEdit(item: Pemesan) {
@@ -229,7 +239,7 @@ export function PemesanClient({ initialPemesan }: { initialPemesan: Pemesan[] })
         title="Kontak Customer"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Cari nama, nomor WA, atau alamat..."
+        searchPlaceholder="Cari nama, nomor WA, atau alamat... (Tekan /)"
         actionLabel="Tambah"
         actionIcon="solar:user-plus-bold"
         onActionClick={handleOpenAdd}
