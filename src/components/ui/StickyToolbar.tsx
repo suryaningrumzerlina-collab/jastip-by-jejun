@@ -188,9 +188,9 @@ export function StickyToolbar({
       {/* Sentinel tak terlihat untuk mendeteksi posisi scroll */}
       <div ref={sentinelRef} aria-hidden="true" className="h-px w-full -mt-3" />
 
-      {/* Sticky Area: Menempel tepat di paling atas layar */}
+            {/* Sticky Area: Di mobile menempel di top-0, di desktop tepat di bawah header (top-20 / 80px) */}
       <div
-        className={`sticky top-0 z-30 -mx-6 px-6 py-3 transition-all space-y-2.5 ${
+        className={`sticky top-0 lg:top-20 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 transition-all space-y-2.5 ${
           isSticky
             ? 'bg-[#FAF5EB]/95 backdrop-blur-md border-b border-[#EBDCC7]/70 shadow-[0_8px_20px_rgb(0,0,0,0.04)]'
             : ''

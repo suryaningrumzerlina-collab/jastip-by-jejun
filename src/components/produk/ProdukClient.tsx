@@ -22,6 +22,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
   const [produkList, setProdukList] = useState<Produk[]>(initialProduk)
   const [search, setSearch] = useState('')
   const [groupByBrand, setGroupByBrand] = useState(false)
+  const [openBrandFolder, setOpenBrandFolder] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>('card')
 
   const [formOpen, setFormOpen] = useState(false)
@@ -62,6 +63,11 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
     }
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b, 'id'))
   }, [filteredProduk])
+
+  const activeFolderItems = useMemo(() => {
+    if (!openBrandFolder) return []
+    return brandFolders.find(([name]) => name === openBrandFolder)?.[1] ?? []
+  }, [brandFolders, openBrandFolder])
 
   function handleOpenAdd() {
     setEditingProduk(null)
@@ -147,6 +153,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
       setProdukList((prev) =>
         activeBatchId === 'semua' ? [] : prev.filter((p) => p.id_batch !== activeBatchId)
       )
+      setOpenBrandFolder(null)
       mutate('produk')
     } finally {
       setIsClearing(false)
@@ -159,9 +166,9 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
     return (
       <article
         key={item.id}
-        className="bg-white rounded-[2rem] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 space-y-3"
+        className="bg-white rounded-[1.75rem] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 space-y-3 flex flex-col justify-between"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap mb-1">
               {!groupByBrand && item.brand && (
@@ -175,43 +182,42 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
                 </span>
               )}
             </div>
-            <h2 className="font-black text-lg text-[#2D3436] leading-snug">
+            <h2 className="font-black text-base text-[#2D3436] leading-snug">
               {item.nama_barang}
             </h2>
-            <p className="font-black text-base text-[#FF6B6B] mt-0.5">
+            <p className="font-black text-sm text-[#FF6B6B] mt-1">
               {formatRupiah(item.harga_dasar)}
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => handleOpenEdit(item)}
               aria-label={`Edit ${item.nama_barang}`}
-              className="w-10 h-10 rounded-full bg-[#FAF5EB] text-[#4ECDC4] hover:bg-[#4ECDC4]/15 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#4ECDC4] hover:bg-[#4ECDC4]/15 flex items-center justify-center transition-colors cursor-pointer"
             >
-              <Icon icon="solar:pen-bold" width={20} height={20} />
+              <Icon icon="solar:pen-bold" width={17} height={17} />
             </button>
             <button
               type="button"
               onClick={() => setDeletingProduk(item)}
               aria-label={`Hapus ${item.nama_barang}`}
-              className="w-10 h-10 rounded-full bg-[#FAF5EB] text-[#FF6B6B] hover:bg-[#FF6B6B]/15 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#FF6B6B] hover:bg-[#FF6B6B]/15 flex items-center justify-center transition-colors cursor-pointer"
             >
-              <Icon icon="solar:trash-bin-trash-bold" width={20} height={20} />
+              <Icon icon="solar:trash-bin-trash-bold" width={17} height={17} />
             </button>
           </div>
         </div>
 
         {varianList.length > 0 && (
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#FAF5EB]">
             {varianList.map((v, idx) => (
               <span
                 key={idx}
-                className="inline-flex items-center gap-1.5 bg-[#FAF5EB] border border-[#EBDCC7] px-3 py-1 rounded-full text-xs font-bold text-[#2D3436]"
+                className="inline-flex items-center gap-1 bg-[#FAF5EB] border border-[#EBDCC7] px-2.5 py-0.5 rounded-full text-[11px] font-bold text-[#2D3436]"
               >
                 <span>{v.nama}</span>
-                <span className="text-[#636E72]">&bull;</span>
                 <span className="text-[#4ECDC4]">{formatRupiah(v.harga)}</span>
               </span>
             ))}
@@ -236,13 +242,15 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         secondaryActionIcon="solar:cloud-upload-bold"
         onSecondaryActionClick={() => setBulkOpen(true)}
       >
-        {/* Toggle Folder Brand, Export, Clear & Switch Layout Card/Tabel */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               disabled={viewMode === 'table'}
-              onClick={() => setGroupByBrand((prev) => !prev)}
+              onClick={() => {
+                setGroupByBrand((prev) => !prev)
+                setOpenBrandFolder(null)
+              }}
               aria-pressed={groupByBrand}
               className={`px-3 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 groupByBrand && viewMode === 'card'
@@ -251,7 +259,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
               }`}
             >
               <Icon icon="solar:folder-with-files-bold" width={15} height={15} />
-              <span>Brand</span>
+              <span>Folder Brand</span>
             </button>
 
             <button
@@ -338,15 +346,16 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         </div>
       ) : viewMode === 'table' ? (
         <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#FAF5EB]/80 border-b border-[#EBDCC7] text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
-                  <th className="py-3 pl-4 pr-2">Produk</th>
-                  <th className="py-3 px-2">Brand</th>
-                  <th className="py-3 px-2 text-right">Harga Dasar</th>
-                  <th className="py-3 px-2 text-center">Varian</th>
-                  <th className="py-3 pl-2 pr-4 text-right">Aksi</th>
+  <div className="overflow-auto max-h-[calc(100dvh-270px)]">
+    <table className="w-full text-left border-collapse">
+      <thead className="sticky top-0 z-10 bg-[#FAF5EB] shadow-[0_1px_0_#EBDCC7]">
+        <tr className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
+                  <th className="py-3.5 pl-5 pr-2">Produk</th>
+                  <th className="py-3.5 px-2">Brand</th>
+                  <th className="py-3.5 px-2">Tipe</th>
+                  <th className="py-3.5 px-2 text-right">Harga Dasar</th>
+                  <th className="py-3.5 px-2 text-center">Varian</th>
+                  <th className="py-3.5 pl-2 pr-5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
@@ -354,7 +363,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
                   const varianCount = Array.isArray(item.varian) ? item.varian.length : 0
                   return (
                     <tr key={item.id} className="hover:bg-[#FAF5EB]/40">
-                      <td className="py-3 pl-4 pr-2 font-black min-w-[140px]">
+                      <td className="py-3 pl-5 pr-2 font-black min-w-[200px]">
                         {item.nama_barang}
                         {item.nett && (
                           <span className="ml-1.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-[#FAF5EB] border border-[#EBDCC7] text-[#636E72]">
@@ -365,6 +374,9 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
                       <td className="py-3 px-2 whitespace-nowrap text-[#4ECDC4]">
                         {item.brand || '-'}
                       </td>
+                      <td className="py-3 px-2 whitespace-nowrap text-[#636E72]">
+                        {item.tipe_barang || 'Reguler'}
+                      </td>
                       <td className="py-3 px-2 text-right whitespace-nowrap font-black text-[#FF6B6B]">
                         {formatRupiah(item.harga_dasar)}
                       </td>
@@ -373,7 +385,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
                           {varianCount}
                         </span>
                       </td>
-                      <td className="py-3 pl-2 pr-4 text-right whitespace-nowrap">
+                      <td className="py-3 pl-2 pr-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -401,39 +413,54 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
           </div>
         </div>
       ) : groupByBrand ? (
-        <div className="space-y-3">
-          {brandFolders.map(([brandName, items]) => (
-            <details
-              key={brandName}
-              className="group bg-[#FAF5EB]/60 rounded-[2rem] border border-[#EBDCC7] overflow-hidden"
-            >
-              <summary className="list-none cursor-pointer bg-white px-5 py-4 flex items-center justify-between gap-3 select-none shadow-xs">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-[#FFE66D]/40 text-[#2D3436] flex items-center justify-center shrink-0">
-                    <Icon icon="solar:folder-bold" width={22} height={22} />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="font-black text-base text-[#2D3436] truncate">
-                      {brandName}
-                    </h2>
-                    <p className="text-xs font-bold text-[#636E72]">
-                      {items.length} produk
-                    </p>
-                  </div>
+        /* MODE FOLDER ALA GOOGLE DRIVE */
+        openBrandFolder ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 bg-white px-4 py-2.5 rounded-full border border-[#EBDCC7]/70 shadow-xs w-fit">
+              <button
+                type="button"
+                onClick={() => setOpenBrandFolder(null)}
+                className="text-xs font-bold text-[#4ECDC4] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <Icon icon="solar:arrow-left-bold" width={15} height={15} />
+                Semua Brand
+              </button>
+              <span className="text-[#636E72]">/</span>
+              <span className="text-xs font-black text-[#2D3436]">{openBrandFolder}</span>
+              <span className="text-[11px] font-bold text-[#636E72]">
+                ({activeFolderItems.length})
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+              {activeFolderItems.map(renderProdukCard)}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
+            {brandFolders.map(([brandName, items]) => (
+              <button
+                key={brandName}
+                type="button"
+                onClick={() => setOpenBrandFolder(brandName)}
+                className="bg-white hover:bg-[#FAF5EB]/70 rounded-[1.5rem] p-4 border border-[#EBDCC7]/70 shadow-[0_6px_20px_rgb(0,0,0,0.04)] flex items-center gap-3 text-left transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+              >
+                <div className="w-11 h-11 rounded-2xl bg-[#FFE66D]/50 text-[#2D3436] flex items-center justify-center shrink-0">
+                  <Icon icon="solar:folder-bold" width={24} height={24} />
                 </div>
-                <Icon
-                  icon="solar:alt-arrow-down-bold"
-                  width={20}
-                  height={20}
-                  className="text-[#636E72] transition-transform group-open:rotate-180 shrink-0"
-                />
-              </summary>
-              <div className="p-3 space-y-3">{items.map(renderProdukCard)}</div>
-            </details>
-          ))}
-        </div>
+                <div className="min-w-0">
+                  <p className="font-black text-sm text-[#2D3436] truncate">{brandName}</p>
+                  <p className="text-xs font-bold text-[#636E72]">{items.length} produk</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        )
       ) : (
-        <div className="space-y-3">{filteredProduk.map(renderProdukCard)}</div>
+        /* GRID CARD STANDAR 3-4 KOLOM */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+          {filteredProduk.map(renderProdukCard)}
+        </div>
       )}
 
       {/* Modals */}

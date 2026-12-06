@@ -39,6 +39,7 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
   const [selectedBatch, setSelectedBatch] = useState<string>(defaultBatchId)
   const [search, setSearch] = useState('')
   const [groupByBrand, setGroupByBrand] = useState(false)
+  const [openBrandFolder, setOpenBrandFolder] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [lastAction, setLastAction] = useState<LastAction | null>(null)
 
@@ -97,6 +98,11 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
     }
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b, 'id'))
   }, [groups])
+
+  const activeFolderGroups = useMemo(() => {
+    if (!openBrandFolder) return []
+    return brandFolders.find(([name]) => name === openBrandFolder)?.[1].groups ?? []
+  }, [brandFolders, openBrandFolder])
 
   const totalPcsToBuy = useMemo(
     () => filteredItems.reduce((sum, item) => sum + item.qty, 0),
@@ -160,7 +166,7 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
                 {group.brand}
               </span>
             )}
-            <h2 className="font-black text-lg text-[#2D3436] leading-snug">
+            <h2 className="font-black text-base text-[#2D3436] leading-snug">
               {group.namaBarang}
             </h2>
             {group.varian && (
@@ -170,26 +176,26 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
             )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="bg-[#FF6B6B] text-white font-black px-3.5 py-1.5 rounded-full text-sm border-2 border-white shadow-sm">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="bg-[#FF6B6B] text-white font-black px-3 py-1 rounded-full text-xs border-2 border-white shadow-sm">
               {group.totalQty} pcs
             </div>
             <Icon
               icon="solar:alt-arrow-down-bold"
-              width={20}
-              height={20}
+              width={18}
+              height={18}
               className="text-[#636E72] transition-transform group-open:rotate-180"
             />
           </div>
         </summary>
 
-        <div className="px-5 pb-5 pt-1 space-y-3 border-t border-[#EBDCC7]/40">
+        <div className="px-4 pb-4 pt-1 space-y-2.5 border-t border-[#EBDCC7]/40">
           {group.items.map((item) => {
             const isItemBusy = busyKey === item.id || isGroupBusy
             return (
               <div
                 key={item.id}
-                className="flex items-center justify-between gap-3 bg-[#FAF5EB]/70 rounded-2xl p-3.5"
+                className="flex items-center justify-between gap-2.5 bg-[#FAF5EB]/70 rounded-2xl p-3"
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
                   <span className="shrink-0 mt-0.5 min-w-7 h-6 px-2 rounded-full bg-[#FF6B6B] text-white font-black text-xs flex items-center justify-center shadow-xs">
@@ -210,7 +216,6 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
                   </div>
                 </div>
 
-
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
@@ -223,7 +228,7 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
                         `${group.namaBarang} (${item.pemesan?.nama_jastiper}) ditandai kosong`
                       )
                     }
-                    className="h-9 px-3 rounded-full bg-white border border-[#EBDCC7] text-[#FF6B6B] hover:bg-[#FF6B6B]/10 font-bold text-xs cursor-pointer disabled:opacity-50"
+                    className="h-8 px-2.5 rounded-full bg-white border border-[#EBDCC7] text-[#FF6B6B] hover:bg-[#FF6B6B]/10 font-bold text-xs cursor-pointer disabled:opacity-50"
                   >
                     Kosong
                   </button>
@@ -238,9 +243,9 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
                         `${group.namaBarang} (${item.pemesan?.nama_jastiper}) sudah didapat`
                       )
                     }
-                    className="h-9 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="h-8 px-3 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
-                    <Icon icon="solar:check-circle-bold" width={16} height={16} />
+                    <Icon icon="solar:check-circle-bold" width={15} height={15} />
                     Dapat
                   </button>
                 </div>
@@ -260,9 +265,9 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
                   `Semua ${group.namaBarang} (${group.totalQty} pcs) sudah didapat`
                 )
               }
-              className="w-full h-11 rounded-full bg-[#FFE66D] hover:bg-[#ffd93d] text-[#2D3436] font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full h-10 rounded-full bg-[#FFE66D] hover:bg-[#ffd93d] text-[#2D3436] font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Icon icon="solar:check-read-bold" width={18} height={18} />
+              <Icon icon="solar:check-read-bold" width={17} height={17} />
               <span>Tandai Semua Dapat ({group.totalQty} pcs)</span>
             </button>
           )}
@@ -278,7 +283,7 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
         title="Daftar Belanja"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Cari barang, brand, atau pemesan..."
+        searchPlaceholder="Cari barang, brand, atau customer..."
         headerRightSlot={
           <div className="bg-white px-4 py-2 rounded-full shadow-sm border border-[#EBDCC7] text-right shrink-0">
             <span className="font-black text-lg text-[#FF6B6B]">{totalPcsToBuy}</span>
@@ -291,7 +296,7 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
             value={selectedBatch}
             onChange={(e) => setSelectedBatch(e.target.value)}
             aria-label="Filter Batch PO"
-            className="flex-1 min-w-0 h-9 px-3.5 rounded-full bg-white border border-[#EBDCC7]/70 text-xs font-bold text-[#2D3436] focus:border-[#4ECDC4]"
+            className="flex-1 max-w-xs min-w-0 h-9 px-3.5 rounded-full bg-white border border-[#EBDCC7]/70 text-xs font-bold text-[#2D3436] focus:border-[#4ECDC4]"
           >
             <option value="semua">Semua Batch PO</option>
             {batchList.map((b) => (
@@ -303,7 +308,10 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
 
           <button
             type="button"
-            onClick={() => setGroupByBrand((prev) => !prev)}
+            onClick={() => {
+              setGroupByBrand((prev) => !prev)
+              setOpenBrandFolder(null)
+            }}
             aria-pressed={groupByBrand}
             className={`shrink-0 h-9 px-3.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
               groupByBrand
@@ -366,41 +374,53 @@ export function BelanjaClient({ initialPesanan, batchList }: BelanjaClientProps)
           </p>
         </div>
       ) : groupByBrand ? (
-        <div className="space-y-3">
-          {brandFolders.map(([brandName, folder]) => (
-            <details
-              key={brandName}
-              className="group bg-[#FAF5EB]/60 rounded-[2rem] border border-[#EBDCC7] overflow-hidden"
-            >
-              <summary className="list-none cursor-pointer bg-white px-5 py-4 flex items-center justify-between gap-3 select-none shadow-xs">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-[#FFE66D]/40 text-[#2D3436] flex items-center justify-center shrink-0">
-                    <Icon icon="solar:folder-bold" width={22} height={22} />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="font-black text-base text-[#2D3436] truncate">
-                      {brandName}
-                    </h2>
-                    <p className="text-xs font-bold text-[#636E72]">
-                      {folder.groups.length} item &bull; {folder.totalQty} pcs
-                    </p>
-                  </div>
+        /* MODE FOLDER ALA GOOGLE DRIVE */
+        openBrandFolder ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 bg-white px-4 py-2.5 rounded-full border border-[#EBDCC7]/70 shadow-xs w-fit">
+              <button
+                type="button"
+                onClick={() => setOpenBrandFolder(null)}
+                className="text-xs font-bold text-[#4ECDC4] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <Icon icon="solar:arrow-left-bold" width={15} height={15} />
+                Semua Brand
+              </button>
+              <span className="text-[#636E72]">/</span>
+              <span className="text-xs font-black text-[#2D3436]">{openBrandFolder}</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+              {activeFolderGroups.map(renderShoppingGroup)}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
+            {brandFolders.map(([brandName, folder]) => (
+              <button
+                key={brandName}
+                type="button"
+                onClick={() => setOpenBrandFolder(brandName)}
+                className="bg-white hover:bg-[#FAF5EB]/70 rounded-[1.5rem] p-4 border border-[#EBDCC7]/70 shadow-[0_6px_20px_rgb(0,0,0,0.04)] flex items-center gap-3 text-left transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+              >
+                <div className="w-11 h-11 rounded-2xl bg-[#FFE66D]/50 text-[#2D3436] flex items-center justify-center shrink-0">
+                  <Icon icon="solar:folder-bold" width={24} height={24} />
                 </div>
-                <Icon
-                  icon="solar:alt-arrow-down-bold"
-                  width={20}
-                  height={20}
-                  className="text-[#636E72] transition-transform group-open:rotate-180 shrink-0"
-                />
-              </summary>
-              <div className="p-3 space-y-3">
-                {folder.groups.map(renderShoppingGroup)}
-              </div>
-            </details>
-          ))}
-        </div>
+                <div className="min-w-0">
+                  <p className="font-black text-sm text-[#2D3436] truncate">{brandName}</p>
+                  <p className="text-xs font-bold text-[#636E72]">
+                    {folder.groups.length} item &bull; {folder.totalQty} pcs
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        )
       ) : (
-        <div className="space-y-3">{groups.map(renderShoppingGroup)}</div>
+        /* GRID CARD MULTI-KOLOM */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+          {groups.map(renderShoppingGroup)}
+        </div>
       )}
     </div>
   )

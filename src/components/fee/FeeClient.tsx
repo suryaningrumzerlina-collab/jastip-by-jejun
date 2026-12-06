@@ -37,7 +37,6 @@ export function FeeClient({ initialRules, batchList }: FeeClientProps) {
     [rules, selectedBatch]
   )
 
-  // Kelompokkan aturan harga berdasarkan nama_skema
   const skemaGroups = useMemo(() => {
     const map = new Map<string, { isDefault: boolean; items: AturanFee[] }>()
     const hargaRules = filteredRules
@@ -149,7 +148,7 @@ export function FeeClient({ initialRules, batchList }: FeeClientProps) {
 
   function renderActionButtons(rule: AturanFee) {
     return (
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -157,17 +156,17 @@ export function FeeClient({ initialRules, batchList }: FeeClientProps) {
             setFormOpen(true)
           }}
           aria-label={`Edit ${rule.label}`}
-          className="w-8 h-8 rounded-full bg-[#FAF5EB] text-[#4ECDC4] flex items-center justify-center cursor-pointer"
+          className="w-7 h-7 rounded-full bg-[#FAF5EB] text-[#4ECDC4] flex items-center justify-center cursor-pointer"
         >
-          <Icon icon="solar:pen-bold" width={16} height={16} />
+          <Icon icon="solar:pen-bold" width={14} height={14} />
         </button>
         <button
           type="button"
           onClick={() => setDeletingRule(rule)}
           aria-label={`Hapus ${rule.label}`}
-          className="w-8 h-8 rounded-full bg-[#FAF5EB] text-[#FF6B6B] flex items-center justify-center cursor-pointer"
+          className="w-7 h-7 rounded-full bg-[#FAF5EB] text-[#FF6B6B] flex items-center justify-center cursor-pointer"
         >
-          <Icon icon="solar:trash-bin-trash-bold" width={16} height={16} />
+          <Icon icon="solar:trash-bin-trash-bold" width={14} height={14} />
         </button>
       </div>
     )
@@ -175,7 +174,7 @@ export function FeeClient({ initialRules, batchList }: FeeClientProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72]">
             Master Biaya &amp; Promo
@@ -185,207 +184,200 @@ export function FeeClient({ initialRules, batchList }: FeeClientProps) {
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditingRule(null)
-            setFormOpen(true)
-          }}
-          className="h-12 px-5 rounded-full bg-[#FF6B6B] hover:bg-[#ff5252] active:scale-95 text-white font-bold text-[13px] flex items-center gap-2 shadow-sm transition-all cursor-pointer shrink-0"
-        >
-          <Icon icon="solar:add-circle-bold" width={20} height={20} />
-          <span>Tambah</span>
-        </button>
+        <div className="flex items-center gap-3 flex-wrap">
+          <select
+            value={selectedBatch}
+            onChange={(e) => setSelectedBatch(e.target.value)}
+            aria-label="Pilih batch untuk aturan fee"
+            className="w-48 sm:w-60 min-w-0 h-11 px-4 rounded-full bg-white border border-[#EBDCC7] text-sm font-bold text-[#2D3436] truncate shadow-xs"
+          >
+            {batchList.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nama_batch}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingRule(null)
+              setFormOpen(true)
+            }}
+            className="h-11 px-5 rounded-full bg-[#FF6B6B] hover:bg-[#ff5252] active:scale-95 text-white font-bold text-[13px] flex items-center gap-2 shadow-sm transition-all cursor-pointer shrink-0"
+          >
+            <Icon icon="solar:add-circle-bold" width={20} height={20} />
+            <span>Tambah</span>
+          </button>
+        </div>
       </div>
 
-      {/* Pilih Batch/Event */}
-      <div className="bg-white rounded-[2rem] p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-[#EBDCC7]/50 flex items-center justify-between gap-3 min-w-0">
-        <span className="text-xs font-black uppercase tracking-[0.1em] text-[#636E72] pl-2 shrink-0">
-          Event / Batch
-        </span>
-        <select
-          value={selectedBatch}
-          onChange={(e) => setSelectedBatch(e.target.value)}
-          aria-label="Pilih batch untuk aturan fee"
-          className="w-48 sm:w-64 min-w-0 h-10 px-4 rounded-full bg-[#FAF5EB] border border-[#EBDCC7] text-sm font-bold text-[#2D3436] truncate"
-        >
-          {batchList.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.nama_batch}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* 1. Skema Fee Rentang Harga */}
-      <section className="space-y-3">
-        <h2 className="font-black text-lg text-[#2D3436] px-1">
-          Skema Fee Rentang Harga
-        </h2>
-        {skemaGroups.length === 0 ? (
-          <div className="bg-white rounded-[2rem] p-6 text-center border border-[#EBDCC7]/50">
-            <p className="text-xs font-bold text-[#636E72]">
-              Belum ada aturan rentang harga untuk event ini.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {skemaGroups.map(([skemaName, group]) => (
-              <div
-                key={skemaName}
-                className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden"
-              >
-                <div className="px-5 py-3.5 bg-[#FAF5EB]/70 border-b border-[#EBDCC7]/50 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="font-black text-sm text-[#2D3436] truncate">
-                      Skema: {skemaName}
-                    </h3>
-                    {group.isDefault && (
-                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-[#4ECDC4] text-white shrink-0">
-                        Default
-                      </span>
+      {/* GRID HORIZONTAL 4 KOLOM DI DESKTOP */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-start">
+        {/* Kolom 1: Skema Fee Rentang Harga */}
+        <section className="space-y-3">
+          <h2 className="font-black text-base text-[#2D3436] px-1">
+            1. Skema Rentang Harga
+          </h2>
+          {skemaGroups.length === 0 ? (
+            <div className="bg-white rounded-[1.75rem] p-5 text-center border border-[#EBDCC7]/50">
+              <p className="text-xs font-bold text-[#636E72]">Belum ada aturan harga.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {skemaGroups.map(([skemaName, group]) => (
+                <div
+                  key={skemaName}
+                  className="bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden"
+                >
+                  <div className="px-4 py-3 bg-[#FAF5EB]/70 border-b border-[#EBDCC7]/50 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h3 className="font-black text-xs text-[#2D3436] truncate">
+                        {skemaName}
+                      </h3>
+                      {group.isDefault && (
+                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#4ECDC4] text-white shrink-0">
+                          Default
+                        </span>
+                      )}
+                    </div>
+                    {!group.isDefault && (
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefaultSkema(skemaName)}
+                        className="text-[10px] font-bold text-[#4ECDC4] hover:underline shrink-0 cursor-pointer"
+                      >
+                        Set Default
+                      </button>
                     )}
                   </div>
-                  {!group.isDefault && (
-                    <button
-                      type="button"
-                      onClick={() => handleSetDefaultSkema(skemaName)}
-                      className="text-[11px] font-bold text-[#4ECDC4] hover:underline shrink-0 cursor-pointer"
-                    >
-                      Jadikan Default
-                    </button>
-                  )}
-                </div>
 
-                <div className="divide-y divide-[#FAF5EB]">
-                  {group.items.map((rule) => (
-                    <div
-                      key={rule.id}
-                      className="px-5 py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-black text-sm text-[#2D3436]">{rule.label}</p>
-                        <p className="text-[11px] font-bold text-[#636E72]">
-                          {formatRupiah(rule.min_harga)} &ndash;{' '}
-                          {rule.max_harga !== null ? formatRupiah(rule.max_harga) : 'ke atas'}
-                        </p>
+                  <div className="divide-y divide-[#FAF5EB]">
+                    {group.items.map((rule) => (
+                      <div
+                        key={rule.id}
+                        className="px-4 py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-black text-xs text-[#2D3436] truncate">{rule.label}</p>
+                          <p className="text-[10px] font-bold text-[#636E72]">
+                            {formatRupiah(rule.min_harga)} &ndash;{' '}
+                            {rule.max_harga !== null ? formatRupiah(rule.max_harga) : 'up'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-black text-xs text-[#FF6B6B]">
+                            {formatNilaiRule(rule)}
+                          </span>
+                          {renderActionButtons(rule)}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-black text-sm text-[#FF6B6B]">
-                          {formatNilaiRule(rule)}
-                        </span>
-                        {renderActionButtons(rule)}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
 
-      {/* 2. Extra Fee per Tipe Barang (Otomatis) */}
-      <section className="space-y-3">
-        <h2 className="font-black text-lg text-[#2D3436] px-1">
-          Extra Fee per Tipe Barang (Otomatis)
-        </h2>
-        {extraTipeRules.length === 0 ? (
-          <div className="bg-white rounded-[2rem] p-6 text-center border border-[#EBDCC7]/50">
-            <p className="text-xs font-bold text-[#636E72]">
-              Belum ada extra fee tipe barang untuk event ini.
-            </p>
-          </div>
-        ) : (
-          <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 divide-y divide-[#FAF5EB] overflow-hidden">
-            {extraTipeRules.map((rule) => (
-              <div
-                key={rule.id}
-                className="px-5 py-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436] mb-1">
-                    {rule.tipe_barang}
-                  </span>
-                  <p className="font-black text-sm text-[#2D3436]">{rule.label}</p>
+        {/* Kolom 2: Extra Fee per Tipe Barang (Otomatis) */}
+        <section className="space-y-3">
+          <h2 className="font-black text-base text-[#2D3436] px-1">
+            2. Extra Fee Tipe (Auto)
+          </h2>
+          {extraTipeRules.length === 0 ? (
+            <div className="bg-white rounded-[1.75rem] p-5 text-center border border-[#EBDCC7]/50">
+              <p className="text-xs font-bold text-[#636E72]">Belum ada extra fee tipe.</p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 divide-y divide-[#FAF5EB] overflow-hidden">
+              {extraTipeRules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="px-4 py-3 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="inline-block text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436] mb-1">
+                      {rule.tipe_barang}
+                    </span>
+                    <p className="font-black text-xs text-[#2D3436] truncate">{rule.label}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-black text-xs text-[#4ECDC4]">
+                      {formatNilaiRule(rule, '+')}
+                    </span>
+                    {renderActionButtons(rule)}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-black text-sm text-[#4ECDC4]">
-                    {formatNilaiRule(rule, '+')}
-                  </span>
-                  {renderActionButtons(rule)}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
 
-      {/* 3. Extra Fee Kondisional (Manual: Flash Sale, Risky, Bundling) */}
-      <section className="space-y-3">
-        <h2 className="font-black text-lg text-[#2D3436] px-1">
-          Extra Fee Kondisional (Manual)
-        </h2>
-        {extraManualRules.length === 0 ? (
-          <div className="bg-white rounded-[2rem] p-6 text-center border border-[#EBDCC7]/50">
-            <p className="text-xs font-bold text-[#636E72]">
-              Belum ada extra fee manual (misal: Flash Sale, Risky, Bundling).
-            </p>
-          </div>
-        ) : (
-          <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 divide-y divide-[#FAF5EB] overflow-hidden">
-            {extraManualRules.map((rule) => (
-              <div
-                key={rule.id}
-                className="px-5 py-3.5 flex items-center justify-between gap-3"
-              >
-                <p className="font-black text-sm text-[#2D3436] min-w-0 truncate">
-                  {rule.label}
-                </p>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-black text-sm text-[#4ECDC4]">
-                    {formatNilaiRule(rule, '+')}
-                  </span>
-                  {renderActionButtons(rule)}
+        {/* Kolom 3: Extra Fee Kondisional (Manual) */}
+        <section className="space-y-3">
+          <h2 className="font-black text-base text-[#2D3436] px-1">
+            3. Extra Fee Manual
+          </h2>
+          {extraManualRules.length === 0 ? (
+            <div className="bg-white rounded-[1.75rem] p-5 text-center border border-[#EBDCC7]/50">
+              <p className="text-xs font-bold text-[#636E72]">
+                Belum ada extra fee manual (Flash Sale, Risky, dll).
+              </p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 divide-y divide-[#FAF5EB] overflow-hidden">
+              {extraManualRules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="px-4 py-3 flex items-center justify-between gap-2"
+                >
+                  <p className="font-black text-xs text-[#2D3436] min-w-0 truncate">
+                    {rule.label}
+                  </p>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-black text-xs text-[#4ECDC4]">
+                      {formatNilaiRule(rule, '+')}
+                    </span>
+                    {renderActionButtons(rule)}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
 
-      {/* 4. Aturan Diskon */}
-      <section className="space-y-3">
-        <h2 className="font-black text-lg text-[#2D3436] px-1">
-          Aturan Diskon
-        </h2>
-        {diskonRules.length === 0 ? (
-          <div className="bg-white rounded-[2rem] p-6 text-center border border-[#EBDCC7]/50">
-            <p className="text-xs font-bold text-[#636E72]">
-              Belum ada aturan diskon untuk event ini.
-            </p>
-          </div>
-        ) : (
-          <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 divide-y divide-[#FAF5EB] overflow-hidden">
-            {diskonRules.map((rule) => (
-              <div
-                key={rule.id}
-                className="px-5 py-3.5 flex items-center justify-between gap-3"
-              >
-                <p className="font-black text-sm text-[#2D3436] min-w-0 truncate">
-                  {rule.label}
-                </p>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-black text-sm text-[#FF6B6B]">
-                    {formatNilaiRule(rule, '-')}
-                  </span>
-                  {renderActionButtons(rule)}
+        {/* Kolom 4: Aturan Diskon */}
+        <section className="space-y-3">
+          <h2 className="font-black text-base text-[#2D3436] px-1">
+            4. Aturan Diskon
+          </h2>
+          {diskonRules.length === 0 ? (
+            <div className="bg-white rounded-[1.75rem] p-5 text-center border border-[#EBDCC7]/50">
+              <p className="text-xs font-bold text-[#636E72]">Belum ada aturan diskon.</p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 divide-y divide-[#FAF5EB] overflow-hidden">
+              {diskonRules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="px-4 py-3 flex items-center justify-between gap-2"
+                >
+                  <p className="font-black text-xs text-[#2D3436] min-w-0 truncate">
+                    {rule.label}
+                  </p>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-black text-xs text-[#FF6B6B]">
+                      {formatNilaiRule(rule, '-')}
+                    </span>
+                    {renderActionButtons(rule)}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
 
       <FeeFormModal
         isOpen={formOpen}

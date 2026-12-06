@@ -87,7 +87,7 @@ export default async function InvoiceDetailPage({
     <div className="space-y-4">
       <InvoicePrintActions invoice={invoice} items={items} />
 
-      <article className="bg-white rounded-[2rem] p-6 sm:p-8 shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/60 space-y-6 print:shadow-none print:border-none print:p-0">
+            <article className="bg-white rounded-[2rem] p-6 sm:p-8 shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/60 space-y-6 print:rounded-none print:shadow-none print:border-none print:p-4 print:bg-white">
         {/* Header Invoice */}
         <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#EBDCC7]">
           <div>

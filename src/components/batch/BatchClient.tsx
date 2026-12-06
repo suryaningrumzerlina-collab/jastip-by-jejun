@@ -68,7 +68,7 @@ export function BatchClient({ initialBatch }: { initialBatch: Batch[] }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 w-full">
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="text-[11px] font-black uppercase tracking-[0.12em] text-[#636E72]">

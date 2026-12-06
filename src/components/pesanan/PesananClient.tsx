@@ -215,97 +215,99 @@ export function PesananClient({
         secondaryActionIcon="solar:cloud-upload-bold"
         onSecondaryActionClick={() => setBulkOpen(true)}
       >
-        {/* Filter Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-          {FILTER_CHIPS.map((chip) => {
-            const active = statusFilter === chip.value
-            return (
-              <button
-                key={chip.value}
-                type="button"
-                onClick={() => setStatusFilter(chip.value)}
-                className={`shrink-0 px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
-                  active
-                    ? 'bg-white text-[#FF6B6B] shadow-sm'
-                    : 'bg-white/75 text-[#636E72] hover:bg-white'
-                }`}
-              >
-                {active && <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />}
-                {chip.label}
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Baris Sort, Export, Clear & Switch Layout */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
-              <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                aria-label="Urutkan pesanan"
-                className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
-              >
-                <option value="waktu_desc">Terbaru</option>
-                <option value="waktu_asc">Terlama</option>
-                <option value="nama_asc">Nama (A–Z)</option>
-              </select>
-            </div>
-
-            <button
-              type="button"
-              disabled={pesananList.length === 0}
-              onClick={handleExportExcel}
-              className="px-3 py-1.5 rounded-full bg-white border border-[#EBDCC7]/70 shadow-xs text-xs font-bold text-[#4ECDC4] flex items-center gap-1 cursor-pointer disabled:opacity-40"
-            >
-              <Icon icon="solar:download-minimalistic-bold" width={15} height={15} />
-              <span>Export</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={pesananList.length === 0}
-              onClick={() => setClearModalOpen(true)}
-              className="px-3 py-1.5 rounded-full bg-white border border-[#FF6B6B]/30 shadow-xs text-xs font-bold text-[#FF6B6B] flex items-center gap-1 cursor-pointer disabled:opacity-40"
-            >
-              <Icon icon="solar:trash-bin-trash-bold" width={15} height={15} />
-              <span>Clear</span>
-            </button>
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+          {/* Filter Chips */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+            {FILTER_CHIPS.map((chip) => {
+              const active = statusFilter === chip.value
+              return (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() => setStatusFilter(chip.value)}
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+                    active
+                      ? 'bg-white text-[#FF6B6B] shadow-sm'
+                      : 'bg-white/75 text-[#636E72] hover:bg-white'
+                  }`}
+                >
+                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B] animate-pulse" />}
+                  {chip.label}
+                </button>
+              )
+            })}
           </div>
 
-          <div
-            role="group"
-            aria-label="Tampilan layout"
-            className="flex items-center bg-white p-1 rounded-full border border-[#EBDCC7]/70 shadow-xs"
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('card')}
-              aria-pressed={viewMode === 'card'}
-              className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
-                viewMode === 'card'
-                  ? 'bg-[#4ECDC4]/15 text-[#4ECDC4]'
-                  : 'text-[#636E72] hover:text-[#2D3436]'
-              }`}
+          {/* Sort, Export, Clear & Switch Layout */}
+          <div className="flex items-center justify-between lg:justify-end gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
+                <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  aria-label="Urutkan pesanan"
+                  className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
+                >
+                  <option value="waktu_desc">Terbaru</option>
+                  <option value="waktu_asc">Terlama</option>
+                  <option value="nama_asc">Nama (A–Z)</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                disabled={pesananList.length === 0}
+                onClick={handleExportExcel}
+                className="px-3 py-1.5 rounded-full bg-white border border-[#EBDCC7]/70 shadow-xs text-xs font-bold text-[#4ECDC4] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                <Icon icon="solar:download-minimalistic-bold" width={15} height={15} />
+                <span>Export</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={pesananList.length === 0}
+                onClick={() => setClearModalOpen(true)}
+                className="px-3 py-1.5 rounded-full bg-white border border-[#FF6B6B]/30 shadow-xs text-xs font-bold text-[#FF6B6B] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                <Icon icon="solar:trash-bin-trash-bold" width={15} height={15} />
+                <span>Clear</span>
+              </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Tampilan layout"
+              className="flex items-center bg-white p-1 rounded-full border border-[#EBDCC7]/70 shadow-xs"
             >
-              <Icon icon="solar:widget-2-bold" width={15} height={15} />
-              <span>Card</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              aria-pressed={viewMode === 'table'}
-              className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
-                viewMode === 'table'
-                  ? 'bg-[#4ECDC4]/15 text-[#4ECDC4]'
-                  : 'text-[#636E72] hover:text-[#2D3436]'
-              }`}
-            >
-              <Icon icon="solar:list-bold" width={15} height={15} />
-              <span>Tabel</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('card')}
+                aria-pressed={viewMode === 'card'}
+                className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                  viewMode === 'card'
+                    ? 'bg-[#4ECDC4]/15 text-[#4ECDC4]'
+                    : 'text-[#636E72] hover:text-[#2D3436]'
+                }`}
+              >
+                <Icon icon="solar:widget-2-bold" width={15} height={15} />
+                <span>Card</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-pressed={viewMode === 'table'}
+                className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-[#4ECDC4]/15 text-[#4ECDC4]'
+                    : 'text-[#636E72] hover:text-[#2D3436]'
+                }`}
+              >
+                <Icon icon="solar:list-bold" width={15} height={15} />
+                <span>Tabel</span>
+              </button>
+            </div>
           </div>
         </div>
       </StickyToolbar>
@@ -318,7 +320,8 @@ export function PesananClient({
           </p>
         </div>
       ) : viewMode === 'card' ? (
-        <div className="space-y-3">
+        /* GRID 1 -> 2 -> 3 -> 4 KOLOM */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 items-start">
           {filteredPesanan.map((item) => {
             const st = STATUS_STYLE[item.status_jastip] ?? STATUS_STYLE.tercatat
             const isBusy = updatingId === item.id
@@ -331,19 +334,34 @@ export function PesananClient({
                 key={item.id}
                 className="group bg-white rounded-[1.75rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden"
               >
-                <summary className="list-none cursor-pointer p-4 flex items-center justify-between gap-3 select-none">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-black text-base text-[#2D3436] truncate">
+                <summary className="list-none cursor-pointer p-4 flex flex-col gap-2 select-none">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-black text-base text-[#2D3436] block truncate">
                         {item.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
                       </span>
+                      <p className="text-xs font-bold text-[#636E72] truncate mt-0.5">
+                        {item.produk?.nama_barang ?? 'Produk'}
+                        {item.varian_dipilih ? ` (${item.varian_dipilih})` : ''} &times; {item.qty}
+                      </p>
+                    </div>
+                    <Icon
+                      icon="solar:alt-arrow-down-bold"
+                      width={18}
+                      height={18}
+                      className="text-[#636E72] transition-transform group-open:rotate-180 shrink-0 mt-0.5"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-1 flex-wrap">
                       <span
                         className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${st.badge}`}
                       >
                         {st.label}
                       </span>
                       {item.id_pengiriman && (
-                        <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#C3AED6]/30 text-[#2D3436]">
+                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-[#C3AED6]/30 text-[#2D3436]">
                           Invoice
                         </span>
                       )}
@@ -354,45 +372,33 @@ export function PesananClient({
                       )}
                       {anonName && (
                         <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FFE66D] text-[#2D3436]">
-                          Nama Perlu Diisi
+                          Nama?
                         </span>
                       )}
                       {missingWa && (
                         <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FF6B6B]/15 text-[#FF6B6B]">
-                          WA Perlu Diisi
+                          WA?
                         </span>
                       )}
                     </div>
-                    <p className="text-xs font-bold text-[#636E72] truncate mt-1">
-                      {item.produk?.nama_barang ?? 'Produk'}
-                      {item.varian_dipilih ? ` (${item.varian_dipilih})` : ''} &times; {item.qty}
-                    </p>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-black text-sm text-[#2D3436]">
+                    <span className="font-black text-sm text-[#2D3436] shrink-0">
                       {formatRupiah(subtotalTagihan)}
                     </span>
-                    <Icon
-                      icon="solar:alt-arrow-down-bold"
-                      width={18}
-                      height={18}
-                      className="text-[#636E72] transition-transform group-open:rotate-180"
-                    />
                   </div>
                 </summary>
 
-                <div className="px-4 pb-4 pt-2 space-y-3 border-t border-[#EBDCC7]/40 bg-[#FAF5EB]/30">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#636E72] flex-wrap gap-1">
-                    <span>
+                <div className="px-4 pb-4 pt-2.5 space-y-3 border-t border-[#EBDCC7]/40 bg-[#FAF5EB]/30">
+                  <div className="text-[11px] font-bold text-[#636E72] space-y-0.5">
+                    <p>
                       {formatTanggalSingkat(item.order_time)}
                       {item.batch ? ` • ${item.batch.nama_batch}` : ''}
-                    </span>
-                    <span>
+                    </p>
+                    <p>
                       Barang @{formatRupiah(item.harga_satuan)}
                       {item.diskon_satuan > 0 ? ` (-${formatRupiah(item.diskon_satuan)})` : ''}
                       {item.fee_total > 0 ? ` • Fee ${formatRupiah(item.fee_total)}` : ''}
-                    </span>
+                    </p>
                   </div>
 
                   {item.catatan && (
@@ -409,10 +415,10 @@ export function PesananClient({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleQuickStatus(item, 'dapat_barang')}
-                          className="h-9 px-3 rounded-full bg-[#FFE66D] hover:bg-[#ffd93d] text-[#2D3436] font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="h-8 px-2.5 rounded-full bg-[#FFE66D] hover:bg-[#ffd93d] text-[#2D3436] font-bold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
-                          <Icon icon="solar:check-circle-bold" width={15} height={15} />
-                          Dapat Barang
+                          <Icon icon="solar:check-circle-bold" width={14} height={14} />
+                          Dapat
                         </button>
                       )}
 
@@ -421,7 +427,7 @@ export function PesananClient({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleQuickStatus(item, 'order_konfirmasi')}
-                          className="h-9 px-3 rounded-full bg-[#C3AED6]/40 hover:bg-[#C3AED6]/60 text-[#2D3436] font-bold text-xs cursor-pointer disabled:opacity-50"
+                          className="h-8 px-2.5 rounded-full bg-[#C3AED6]/40 hover:bg-[#C3AED6]/60 text-[#2D3436] font-bold text-[11px] cursor-pointer disabled:opacity-50"
                         >
                           Order/Konf.
                         </button>
@@ -431,30 +437,30 @@ export function PesananClient({
                         <button
                           type="button"
                           onClick={() => handleContactWa(item)}
-                          className="h-9 px-3 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                          className="h-8 px-2.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                         >
-                          <Icon icon="solar:chat-round-line-bold" width={15} height={15} />
+                          <Icon icon="solar:chat-round-line-bold" width={14} height={14} />
                           WA
                         </button>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(item)}
                         aria-label="Edit pesanan"
-                        className="w-9 h-9 rounded-full bg-white border border-[#EBDCC7]/70 text-[#4ECDC4] hover:bg-[#4ECDC4]/10 flex items-center justify-center cursor-pointer"
+                        className="w-8 h-8 rounded-full bg-white border border-[#EBDCC7]/70 text-[#4ECDC4] hover:bg-[#4ECDC4]/10 flex items-center justify-center cursor-pointer"
                       >
-                        <Icon icon="solar:pen-bold" width={17} height={17} />
+                        <Icon icon="solar:pen-bold" width={15} height={15} />
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeletingPesanan(item)}
                         aria-label="Hapus pesanan"
-                        className="w-9 h-9 rounded-full bg-white border border-[#EBDCC7]/70 text-[#FF6B6B] hover:bg-[#FF6B6B]/10 flex items-center justify-center cursor-pointer"
+                        className="w-8 h-8 rounded-full bg-white border border-[#EBDCC7]/70 text-[#FF6B6B] hover:bg-[#FF6B6B]/10 flex items-center justify-center cursor-pointer"
                       >
-                        <Icon icon="solar:trash-bin-trash-bold" width={17} height={17} />
+                        <Icon icon="solar:trash-bin-trash-bold" width={15} height={15} />
                       </button>
                     </div>
                   </div>
@@ -464,17 +470,21 @@ export function PesananClient({
           })}
         </div>
       ) : (
+        /* TABEL FULL-WIDTH */
         <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#FAF5EB]/80 border-b border-[#EBDCC7] text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
-                  <th className="py-3 pl-4 pr-2">Customer</th>
-                  <th className="py-3 px-2">Barang</th>
-                  <th className="py-3 px-2 text-center">Qty</th>
-                  <th className="py-3 px-2 text-right">Subtotal</th>
-                  <th className="py-3 px-2">Status</th>
-                  <th className="py-3 pl-2 pr-4 text-right">Aksi</th>
+  <div className="overflow-auto max-h-[calc(100dvh-270px)]">
+    <table className="w-full text-left border-collapse">
+      <thead className="sticky top-0 z-10 bg-[#FAF5EB] shadow-[0_1px_0_#EBDCC7]">
+        <tr className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
+                  <th className="py-3.5 pl-5 pr-2">Customer</th>
+                  <th className="py-3.5 px-2">Brand</th>
+                  <th className="py-3.5 px-2">Barang &amp; Varian</th>
+                  <th className="py-3.5 px-2 text-center">Qty</th>
+                  <th className="py-3.5 px-2 text-right">Harga</th>
+                  <th className="py-3.5 px-2 text-right">Fee</th>
+                  <th className="py-3.5 px-2 text-right">Subtotal</th>
+                  <th className="py-3.5 px-2">Status</th>
+                  <th className="py-3.5 pl-2 pr-5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
@@ -486,7 +496,7 @@ export function PesananClient({
 
                   return (
                     <tr key={item.id} className="hover:bg-[#FAF5EB]/40">
-                      <td className="py-3 pl-4 pr-2 whitespace-nowrap">
+                      <td className="py-3 pl-5 pr-2 whitespace-nowrap">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-black">
                             {item.pemesan?.nama_jastiper ?? '-'}
@@ -506,7 +516,10 @@ export function PesananClient({
                           {formatTanggalSingkat(item.order_time)}
                         </p>
                       </td>
-                      <td className="py-3 px-2 min-w-[140px]">
+                      <td className="py-3 px-2 whitespace-nowrap text-[#4ECDC4]">
+                        {item.produk?.brand || '-'}
+                      </td>
+                      <td className="py-3 px-2 min-w-[180px]">
                         <p className="font-black leading-snug">
                           {item.produk?.nama_barang ?? '-'}
                         </p>
@@ -515,6 +528,12 @@ export function PesananClient({
                         )}
                       </td>
                       <td className="py-3 px-2 text-center">{item.qty}</td>
+                      <td className="py-3 px-2 text-right whitespace-nowrap">
+                        {formatRupiah(item.harga_satuan)}
+                      </td>
+                      <td className="py-3 px-2 text-right whitespace-nowrap text-[#4ECDC4]">
+                        {formatRupiah(item.fee_total)}
+                      </td>
                       <td className="py-3 px-2 text-right whitespace-nowrap font-black">
                         {formatRupiah(subtotalTagihan)}
                       </td>
@@ -525,7 +544,7 @@ export function PesananClient({
                           {st.label}
                         </span>
                       </td>
-                      <td className="py-3 pl-2 pr-4 whitespace-nowrap text-right">
+                      <td className="py-3 pl-2 pr-5 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1">
                           {!missingWa && (
                             <button

@@ -1,12 +1,14 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Icon } from '@iconify/react'
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah } from '@/lib/utils'
 import { isMissingWa } from '@/lib/bulkUpload'
+import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
+import { generateAndUploadInvoicePdf } from '@/lib/invoicePdf'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { CreateInvoiceModal } from './CreateInvoiceModal'
 import { EditInvoiceModal } from './EditInvoiceModal'
@@ -56,6 +58,13 @@ export function InvoiceClient({
   const [statusFilter, setStatusFilter] = useState<StatusPembayaran | 'semua'>('semua')
   const [search, setSearch] = useState('')
 
+  // Side panel preview state (Desktop)
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null)
+  const [previewItems, setPreviewItems] = useState<PesananWithRelations[]>([])
+  const [loadingPreview, setLoadingPreview] = useState(false)
+  const [sendingPdf, setSendingPdf] = useState(false)
+  const [pdfError, setPdfError] = useState<string | null>(null)
+
   const [createOpen, setCreateOpen] = useState(false)
   const [editingInvoice, setEditingInvoice] = useState<InvoiceWithRelations | null>(null)
   const [deletingInvoice, setDeletingInvoice] = useState<InvoiceWithRelations | null>(null)
@@ -76,9 +85,53 @@ export function InvoiceClient({
     })
   }, [invoices, statusFilter, search])
 
+  // Ambil objek invoice terbaru dari state `invoices` agar otomatis live-update saat diedit
+  const selectedInvoice = useMemo(
+    () => invoices.find((inv) => inv.id === selectedInvoiceId) ?? null,
+    [invoices, selectedInvoiceId]
+  )
+
+  useEffect(() => {
+    if (!selectedInvoiceId) {
+      setPreviewItems([])
+      setPdfError(null)
+      return
+    }
+
+    let cancelled = false
+    async function loadItems() {
+      setLoadingPreview(true)
+      setPdfError(null)
+      try {
+        const { data } = await supabase
+          .from('pesanan')
+          .select(`
+            *,
+            pemesan:id_pemesan ( id, nama_jastiper, no_wa ),
+            produk:id_produk ( id, nama_barang, brand, tipe_barang, nett, nett_fee, extra_fee_ids ),
+            batch:id_batch ( id, nama_batch )
+          `)
+          .eq('id_pengiriman', selectedInvoiceId)
+          .order('order_time', { ascending: true })
+
+        if (!cancelled) {
+          setPreviewItems((data ?? []) as unknown as PesananWithRelations[])
+        }
+      } finally {
+        if (!cancelled) setLoadingPreview(false)
+      }
+    }
+
+    loadItems()
+    return () => {
+      cancelled = true
+    }
+  }, [selectedInvoiceId, supabase])
+
   function handleCreated(created: InvoiceWithRelations, bundledIds: string[]) {
     setInvoices((prev) => [created, ...prev])
     setUnbilled((prev) => prev.filter((p) => !bundledIds.includes(p.id)))
+    setSelectedInvoiceId(created.id)
     mutate('invoices')
     mutate('pesanan')
   }
@@ -103,12 +156,50 @@ export function InvoiceClient({
 
       if (!error) {
         setInvoices((prev) => prev.filter((inv) => inv.id !== deletingInvoice.id))
+        if (selectedInvoiceId === deletingInvoice.id) {
+          setSelectedInvoiceId(null)
+        }
         mutate('invoices')
         mutate('pesanan')
       }
     } finally {
       setIsDeleting(false)
       setDeletingInvoice(null)
+    }
+  }
+
+  async function handleSendPdfWa(inv: InvoiceWithRelations) {
+    if (!inv.pemesan?.no_wa || isMissingWa(inv.pemesan.no_wa)) return
+    setSendingPdf(true)
+    setPdfError(null)
+    try {
+      const pdfUrl = await generateAndUploadInvoicePdf(inv, previewItems)
+      const sisa =
+        inv.status_pembayaran === 'lunas'
+          ? 0
+          : Math.max(0, inv.harga_total - inv.nominal_dp)
+
+      const pesan = [
+        `Halo Kak ${inv.pemesan.nama_jastiper}, berikut invoice Jastip by Jejun:`,
+        ``,
+        `No. Invoice: ${inv.nomor_invoice}`,
+        `Total: ${formatRupiah(inv.harga_total)}`,
+        inv.status_pembayaran === 'lunas'
+          ? `Status: LUNAS`
+          : `Sisa Tagihan: ${formatRupiah(sisa)}`,
+        inv.resi ? `No. Resi: ${inv.resi}` : '',
+        ``,
+        `Download Invoice PDF:`,
+        pdfUrl,
+      ]
+        .filter(Boolean)
+        .join('\n')
+
+      window.open(buildWaLink(inv.pemesan.no_wa, pesan), '_blank', 'noopener,noreferrer')
+    } catch (err: unknown) {
+      setPdfError(err instanceof Error ? err.message : 'Gagal membuat & upload PDF.')
+    } finally {
+      setSendingPdf(false)
     }
   }
 
@@ -149,174 +240,343 @@ export function InvoiceClient({
         </div>
       </StickyToolbar>
 
-      {/* Daftar Kartu Invoice */}
-      {filteredInvoices.length === 0 ? (
-        <div className="bg-white rounded-[2rem] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/50">
-          <p className="font-bold text-sm text-[#636E72]">
-            {search
-              ? 'Invoice tidak ditemukan.'
-              : 'Belum ada invoice pada filter ini.'}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filteredInvoices.map((inv) => {
-            const st = BAYAR_STYLE[inv.status_pembayaran] ?? BAYAR_STYLE.belum_lunas
-            const sisa =
-              inv.status_pembayaran === 'lunas'
-                ? 0
-                : Math.max(0, inv.harga_total - inv.nominal_dp)
-            const hasWa = Boolean(inv.pemesan?.no_wa && !isMissingWa(inv.pemesan.no_wa))
+      {/* Layout Split Desktop: Grid Invoice (Kiri) + Side Panel Preview (Kanan) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* KOLOM KIRI: Daftar Kartu Invoice */}
+        <div className={selectedInvoice ? 'lg:col-span-7' : 'lg:col-span-12'}>
+          {filteredInvoices.length === 0 ? (
+            <div className="bg-white rounded-[2rem] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/50">
+              <p className="font-bold text-sm text-[#636E72]">
+                {search
+                  ? 'Invoice tidak ditemukan.'
+                  : 'Belum ada invoice pada filter ini.'}
+              </p>
+            </div>
+          ) : (
+            <div
+              className={`grid grid-cols-1 gap-3.5 ${
+                selectedInvoice
+                  ? 'md:grid-cols-2'
+                  : 'md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+              }`}
+            >
+              {filteredInvoices.map((inv) => {
+                const st = BAYAR_STYLE[inv.status_pembayaran] ?? BAYAR_STYLE.belum_lunas
+                const sisa =
+                  inv.status_pembayaran === 'lunas'
+                    ? 0
+                    : Math.max(0, inv.harga_total - inv.nominal_dp)
+                const isSelected = selectedInvoiceId === inv.id
 
-            const waMessage = [
-              `Halo Kak ${inv.pemesan?.nama_jastiper ?? 'Customer'}, berikut info tagihan Jastip by Jejun:`,
-              ``,
-              `No. Invoice: ${inv.nomor_invoice}`,
-              inv.diskon_invoice > 0
-                ? `Diskon${inv.catatan_diskon ? ` (${inv.catatan_diskon})` : ''}: -${formatRupiah(inv.diskon_invoice)}`
-                : '',
-              `Total: ${formatRupiah(inv.harga_total)}`,
-              inv.status_pembayaran === 'lunas'
-                ? `Status: LUNAS`
-                : `Sisa Tagihan: ${formatRupiah(sisa)}`,
-              inv.resi ? `Resi (${inv.jasa_pengiriman || 'Kurir'}): ${inv.resi}` : '',
-            ]
-              .filter(Boolean)
-              .join('\n')
+                return (
+                  <article
+                    key={inv.id}
+                    className={`bg-white rounded-[1.75rem] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.05)] border transition-all space-y-3 ${
+                      isSelected
+                        ? 'border-[#4ECDC4] ring-2 ring-[#4ECDC4]/20'
+                        : 'border-[#EBDCC7]/50'
+                    }`}
+                  >
+                    {/* Header Kartu */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-black uppercase tracking-[0.1em] text-[#4ECDC4]">
+                          {inv.nomor_invoice}
+                        </p>
+                        <h2 className="font-black text-base text-[#2D3436] truncate">
+                          {inv.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
+                        </h2>
+                      </div>
 
-            return (
-              <article
-                key={inv.id}
-                className="bg-white rounded-[2rem] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 space-y-3"
-              >
-                {/* Header Kartu */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-black uppercase tracking-[0.1em] text-[#4ECDC4]">
-                      {inv.nomor_invoice}
-                    </p>
-                    <h2 className="font-black text-lg text-[#2D3436] truncate">
-                      {inv.pemesan?.nama_jastiper ?? 'Tanpa Nama'}
-                    </h2>
-                  </div>
-
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span
-                      className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${st.badge}`}
-                    >
-                      {st.label}
-                    </span>
-                    <span className="text-[10px] font-bold text-[#636E72]">
-                      {KIRIM_LABEL[inv.status_pengiriman] ?? inv.status_pengiriman}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Ringkasan Nominal & Info Diskon */}
-                <div className="bg-[#FAF5EB]/70 rounded-2xl p-3.5 space-y-1.5 text-xs font-bold">
-                  <div className="flex justify-between text-[#636E72]">
-                    <span>Total Tagihan</span>
-                    <span className="font-black text-[#2D3436]">
-                      {formatRupiah(inv.harga_total)}
-                    </span>
-                  </div>
-
-                  {inv.diskon_invoice > 0 && (
-                    <div className="flex justify-between items-center text-[#FF6B6B]">
-                      <span className="inline-flex items-center gap-1 min-w-0 truncate">
-                        <Icon
-                          icon="solar:tag-price-bold"
-                          width={14}
-                          height={14}
-                          className="shrink-0"
-                        />
-                        <span className="truncate">
-                          Diskon{inv.catatan_diskon ? ` (${inv.catatan_diskon})` : ''}
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${st.badge}`}
+                        >
+                          {st.label}
                         </span>
-                      </span>
-                      <span className="font-black shrink-0 ml-2">
-                        - {formatRupiah(inv.diskon_invoice)}
-                      </span>
+                        <span className="text-[10px] font-bold text-[#636E72]">
+                          {KIRIM_LABEL[inv.status_pengiriman] ?? inv.status_pengiriman}
+                        </span>
+                      </div>
                     </div>
-                  )}
 
-                  {inv.status_pembayaran !== 'lunas' && (
-                    <div className="flex justify-between pt-1 border-t border-[#EBDCC7]/70 text-[#FF6B6B]">
-                      <span>Sisa Bayar</span>
-                      <span className="font-black text-sm">{formatRupiah(sisa)}</span>
+                    {/* Ringkasan Nominal & Info Diskon */}
+                    <div className="bg-[#FAF5EB]/70 rounded-2xl p-3 space-y-1 text-xs font-bold">
+                      <div className="flex justify-between text-[#636E72]">
+                        <span>Total Tagihan</span>
+                        <span className="font-black text-[#2D3436]">
+                          {formatRupiah(inv.harga_total)}
+                        </span>
+                      </div>
+
+                      {inv.diskon_invoice > 0 && (
+                        <div className="flex justify-between items-center text-[#FF6B6B]">
+                          <span className="truncate">
+                            Diskon{inv.catatan_diskon ? ` (${inv.catatan_diskon})` : ''}
+                          </span>
+                          <span className="font-black shrink-0 ml-2">
+                            - {formatRupiah(inv.diskon_invoice)}
+                          </span>
+                        </div>
+                      )}
+
+                      {inv.status_pembayaran !== 'lunas' && (
+                        <div className="flex justify-between pt-1 border-t border-[#EBDCC7]/70 text-[#FF6B6B]">
+                          <span>Sisa Bayar</span>
+                          <span className="font-black">{formatRupiah(sisa)}</span>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
 
-                {/* Info Kurir / Resi / Jatuh Tempo */}
-                {(inv.jasa_pengiriman || inv.resi || inv.jatuh_tempo) && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-[#636E72] px-1">
-                    {inv.jasa_pengiriman && (
-                      <span>
-                        Kurir: <strong className="text-[#2D3436]">{inv.jasa_pengiriman}</strong>
-                      </span>
-                    )}
-                    {inv.resi && (
-                      <span>
-                        Resi: <strong className="text-[#2D3436]">{inv.resi}</strong>
-                      </span>
-                    )}
-                    {inv.jatuh_tempo && (
-                      <span>
-                        Jatuh Tempo: <strong className="text-[#2D3436]">{inv.jatuh_tempo}</strong>
-                      </span>
-                    )}
-                  </div>
-                )}
+                    {/* Tombol Aksi */}
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1.5">
+                        {/* Desktop: Buka Side Panel Preview */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedInvoiceId(isSelected ? null : inv.id)
+                          }
+                          className={`hidden lg:flex h-9 px-3.5 rounded-full font-bold text-xs items-center gap-1.5 transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#4ECDC4] text-white'
+                              : 'bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436]'
+                          }`}
+                        >
+                          <Icon icon="solar:document-text-bold" width={15} height={15} />
+                          {isSelected ? 'Tutup' : 'Preview'}
+                        </button>
 
-                {/* Tombol Aksi */}
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-2">
-                    <Link
-                      href={`/invoice/${inv.id}`}
-                      className="h-9 px-3.5 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 transition-colors"
-                    >
-                      <Icon icon="solar:document-text-bold" width={16} height={16} className="text-[#FF6B6B]" />
-                      Detail / PDF
-                    </Link>
+                        {/* Mobile: Buka Halaman Detail Penuh */}
+                        <Link
+                          href={`/invoice/${inv.id}`}
+                          className="lg:hidden h-9 px-3.5 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5"
+                        >
+                          <Icon icon="solar:document-text-bold" width={15} height={15} className="text-[#FF6B6B]" />
+                          Detail / PDF
+                        </Link>
+                      </div>
 
-                    {hasWa && (
-                      <a
-                        href={buildWaLink(inv.pemesan!.no_wa, waMessage)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-9 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 transition-colors"
-                      >
-                        <Icon icon="solar:chat-round-line-bold" width={16} height={16} />
-                        WA
-                      </a>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setEditingInvoice(inv)}
-                      aria-label={`Edit ${inv.nomor_invoice}`}
-                      className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#4ECDC4] hover:bg-[#4ECDC4]/15 flex items-center justify-center cursor-pointer"
-                    >
-                      <Icon icon="solar:pen-bold" width={17} height={17} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingInvoice(inv)}
-                      aria-label={`Hapus ${inv.nomor_invoice}`}
-                      className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#FF6B6B] hover:bg-[#FF6B6B]/15 flex items-center justify-center cursor-pointer"
-                    >
-                      <Icon icon="solar:trash-bin-trash-bold" width={17} height={17} />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            )
-          })}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setEditingInvoice(inv)}
+                          aria-label={`Edit ${inv.nomor_invoice}`}
+                          title="Edit ongkir, diskon, resi"
+                          className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#4ECDC4] hover:bg-[#4ECDC4]/15 flex items-center justify-center cursor-pointer"
+                        >
+                          <Icon icon="solar:pen-bold" width={16} height={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingInvoice(inv)}
+                          aria-label={`Hapus ${inv.nomor_invoice}`}
+                          className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#FF6B6B] hover:bg-[#FF6B6B]/15 flex items-center justify-center cursor-pointer"
+                        >
+                          <Icon icon="solar:trash-bin-trash-bold" width={16} height={16} />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </div>
-      )}
+
+        {/* KOLOM KANAN: Side Panel Preview Invoice (Desktop) */}
+        {selectedInvoice && (
+          <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-[225px] bg-white rounded-[2rem] p-6 shadow-[0_12px_40px_rgb(0,0,0,0.08)] border border-[#4ECDC4]/40 space-y-5 max-h-[calc(100dvh-245px)] overflow-y-auto">
+            {/* Header Side Panel */}
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#EBDCC7]">
+              <div>
+                <p className="font-black text-xl text-[#FF6B6B]">Jastip by Jejun</p>
+                <p className="text-xs font-bold text-[#636E72] mt-0.5">
+                  {selectedInvoice.nomor_invoice}
+                  {selectedInvoice.jatuh_tempo ? ` • Tempo ${selectedInvoice.jatuh_tempo}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedInvoiceId(null)}
+                aria-label="Tutup panel preview"
+                className="w-9 h-9 rounded-full bg-[#FAF5EB] text-[#636E72] hover:text-[#FF6B6B] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <Icon icon="solar:close-circle-bold" width={20} height={20} />
+              </button>
+            </div>
+
+            {/* Aksi Cepat Side Panel */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setEditingInvoice(selectedInvoice)}
+                className="h-9 px-3.5 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Icon icon="solar:pen-bold" width={15} height={15} className="text-[#4ECDC4]" />
+                Edit Ongkir / Diskon
+              </button>
+
+              {selectedInvoice.pemesan?.no_wa && !isMissingWa(selectedInvoice.pemesan.no_wa) && (
+                <button
+                  type="button"
+                  disabled={sendingPdf || loadingPreview}
+                  onClick={() => handleSendPdfWa(selectedInvoice)}
+                  className="h-9 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Icon
+                    icon={sendingPdf ? 'solar:refresh-bold' : 'solar:chat-round-line-bold'}
+                    width={15}
+                    height={15}
+                    className={sendingPdf ? 'animate-spin' : ''}
+                  />
+                  {sendingPdf ? 'Upload PDF...' : 'Kirim PDF WA'}
+                </button>
+              )}
+
+              <Link
+                href={`/invoice/${selectedInvoice.id}`}
+                className="h-9 px-3.5 rounded-full bg-[#FF6B6B] hover:bg-[#ff5252] text-white font-bold text-xs flex items-center gap-1.5"
+              >
+                <Icon icon="solar:printer-bold" width={15} height={15} />
+                Halaman Cetak
+              </Link>
+            </div>
+
+            {pdfError && (
+              <div role="alert" className="bg-[#FF6B6B]/10 border border-[#FF6B6B]/30 text-[#FF6B6B] rounded-xl px-3 py-2 text-xs font-bold">
+                {pdfError}
+              </div>
+            )}
+
+            {/* Info Customer & Kurir */}
+            <div className="grid grid-cols-2 gap-3 text-xs font-bold">
+              <div className="bg-[#FAF5EB]/70 rounded-2xl p-3 space-y-0.5">
+                <p className="text-[10px] font-black uppercase text-[#636E72]">Customer</p>
+                <p className="font-black text-[#2D3436]">
+                  {selectedInvoice.pemesan?.nama_jastiper ?? '-'}
+                </p>
+                {selectedInvoice.pemesan?.alamat && (
+                  <p className="text-[11px] text-[#636E72] line-clamp-2">
+                    {selectedInvoice.pemesan.alamat}
+                  </p>
+                )}
+              </div>
+
+              <div className="bg-[#FAF5EB]/70 rounded-2xl p-3 space-y-0.5">
+                <p className="text-[10px] font-black uppercase text-[#636E72]">Pengiriman</p>
+                <p className="font-black text-[#2D3436]">
+                  {selectedInvoice.jasa_pengiriman || 'Belum diisi'}
+                </p>
+                {selectedInvoice.resi && (
+                  <p className="text-[11px] text-[#4ECDC4] truncate">
+                    Resi: {selectedInvoice.resi}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Tabel Item Live: Barang | Qty | Harga | Fee | Subtotal */}
+            {loadingPreview ? (
+              <div className="py-8 text-center text-xs font-bold text-[#636E72]">
+                Memuat rincian item...
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b-2 border-[#EBDCC7] text-[10px] font-black uppercase tracking-[0.08em] text-[#636E72]">
+                      <th className="py-2 pr-2">Barang</th>
+                      <th className="py-2 px-1.5 text-center">Qty</th>
+                      <th className="py-2 px-1.5 text-right">Harga</th>
+                      <th className="py-2 px-1.5 text-right">Fee</th>
+                      <th className="py-2 pl-1.5 text-right">Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#FAF5EB] text-[11px] font-bold text-[#2D3436]">
+                    {previewItems.map((item) => {
+                      const hargaNetto = Math.max(0, item.harga_satuan - (item.diskon_satuan ?? 0))
+                      const feeTampil = item.nett
+                        ? (item.extra_fee_satuan ?? 0)
+                        : (item.fee_satuan ?? 0)
+                      const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
+
+                      return (
+                        <tr key={item.id}>
+                          <td className="py-2.5 pr-2">
+                            <p className="font-black leading-snug">
+                              {item.produk?.nama_barang ?? 'Produk'}
+                            </p>
+                            {item.varian_dipilih && (
+                              <p className="text-[10px] text-[#636E72]">{item.varian_dipilih}</p>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-1.5 text-center">{item.qty}</td>
+                          <td className="py-2.5 px-1.5 text-right whitespace-nowrap">
+                            {formatRupiah(hargaNetto)}
+                          </td>
+                          <td className="py-2.5 px-1.5 text-right whitespace-nowrap text-[#4ECDC4]">
+                            {feeTampil > 0 ? formatRupiah(feeTampil) : '-'}
+                          </td>
+                          <td className="py-2.5 pl-1.5 text-right whitespace-nowrap font-black">
+                            {formatRupiah(subtotalTagihan)}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Ringkasan Biaya (Live-Update setelah Edit) */}
+            <div className="border-t-2 border-[#EBDCC7] pt-3.5 space-y-1.5 text-xs font-bold text-[#636E72]">
+              <div className="flex justify-between">
+                <span>Subtotal</span>
+                <span className="text-[#2D3436]">{formatRupiah(selectedInvoice.harga_bundle)}</span>
+              </div>
+
+              {selectedInvoice.diskon_invoice > 0 && (
+                <div className="flex justify-between text-[#FF6B6B]">
+                  <span>
+                    Diskon
+                    {selectedInvoice.catatan_diskon ? ` (${selectedInvoice.catatan_diskon})` : ''}
+                  </span>
+                  <span>- {formatRupiah(selectedInvoice.diskon_invoice)}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between">
+                <span>Ongkir ({selectedInvoice.jasa_pengiriman || 'Kurir'})</span>
+                <span className="text-[#2D3436]">{formatRupiah(selectedInvoice.ongkir)}</span>
+              </div>
+
+              <div className="flex justify-between items-center pt-2 border-t border-[#EBDCC7] text-sm font-black text-[#2D3436]">
+                <span>Total Tagihan</span>
+                <span>{formatRupiah(selectedInvoice.harga_total)}</span>
+              </div>
+
+              {selectedInvoice.nominal_dp > 0 && (
+                <div className="flex justify-between text-[#4ECDC4]">
+                  <span>DP Masuk</span>
+                  <span>- {formatRupiah(selectedInvoice.nominal_dp)}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between items-center pt-1 text-base font-black text-[#FF6B6B]">
+                <span>Sisa Bayar</span>
+                <span>
+                  {formatRupiah(
+                    selectedInvoice.status_pembayaran === 'lunas'
+                      ? 0
+                      : Math.max(0, selectedInvoice.harga_total - selectedInvoice.nominal_dp)
+                  )}
+                </span>
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
 
       {/* Modals */}
       <CreateInvoiceModal
