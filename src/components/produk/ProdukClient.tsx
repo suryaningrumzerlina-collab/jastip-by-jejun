@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
@@ -34,6 +34,10 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
   const [clearModalOpen, setClearModalOpen] = useState(false)
   const [isClearing, setIsClearing] = useState(false)
   const [feedbackError, setFeedbackError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setProdukList(initialProduk)
+  }, [initialProduk])
 
   const batchScopedProduk = useMemo(
     () =>
@@ -345,11 +349,12 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
           </p>
         </div>
       ) : viewMode === 'table' ? (
+        /* TABEL FULL-WIDTH + SCROLL INTERNAL & HEADER STICKY */
         <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden">
-  <div className="overflow-auto max-h-[calc(100dvh-270px)]">
-    <table className="w-full text-left border-collapse">
-      <thead className="sticky top-0 z-10 bg-[#FAF5EB] shadow-[0_1px_0_#EBDCC7]">
-        <tr className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
+          <div className="overflow-auto max-h-[calc(100dvh-270px)]">
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 z-10 bg-[#FAF5EB] shadow-[0_1px_0_#EBDCC7]">
+                <tr className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
                   <th className="py-3.5 pl-5 pr-2">Produk</th>
                   <th className="py-3.5 px-2">Brand</th>
                   <th className="py-3.5 px-2">Tipe</th>
@@ -475,7 +480,7 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         isOpen={bulkOpen}
         existingProduk={produkList}
         onClose={() => setBulkOpen(false)}
-        onCompleted={() => window.location.reload()}
+        onCompleted={() => mutate('produk')}
       />
 
       <ConfirmModal
@@ -490,7 +495,9 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
       <ConfirmModal
         isOpen={clearModalOpen}
         title="Hapus Semua Produk?"
-        message={`Seluruh ${batchScopedProduk.length} produk pada "${activeBatch?.nama_batch ?? 'Semua Batch'}" akan dihapus permanen. Pastikan sudah backup/export Excel terlebih dahulu.`}
+        message={`Seluruh ${batchScopedProduk.length} produk pada "${activeBatch?.nama_batch ?? 'Semua Batch'}" akan dihapus permanen.`}
+        requireConfirmText={activeBatch?.nama_batch ?? 'HAPUS SEMUA'}
+        onBackupFirst={handleExportExcel}
         isLoading={isClearing}
         onConfirm={handleClearData}
         onCancel={() => setClearModalOpen(false)}

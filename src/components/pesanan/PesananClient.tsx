@@ -1,11 +1,12 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah, formatTanggalSingkat } from '@/lib/utils'
 import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
+import { syncInvoiceTotals } from '@/lib/invoiceSync'
 import { isAnonymousName, isMissingWa } from '@/lib/bulkUpload'
 import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
 import { exportPesananToExcel } from '@/lib/exportData'
@@ -70,6 +71,10 @@ export function PesananClient({
   const [clearModalOpen, setClearModalOpen] = useState(false)
   const [isClearing, setIsClearing] = useState(false)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setPesananList(initialPesanan)
+  }, [initialPesanan])
 
   const filteredPesanan = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -170,6 +175,10 @@ export function PesananClient({
         .eq('id', deletingPesanan.id)
 
       if (!error) {
+        if (deletingPesanan.id_pengiriman) {
+          await syncInvoiceTotals(deletingPesanan.id_pengiriman)
+          mutate('invoices')
+        }
         setPesananList((prev) => prev.filter((p) => p.id !== deletingPesanan.id))
         mutate('pesanan')
       }
@@ -470,12 +479,12 @@ export function PesananClient({
           })}
         </div>
       ) : (
-        /* TABEL FULL-WIDTH */
+        /* TABEL FULL-WIDTH + SCROLL INTERNAL & HEADER STICKY */
         <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden">
-  <div className="overflow-auto max-h-[calc(100dvh-270px)]">
-    <table className="w-full text-left border-collapse">
-      <thead className="sticky top-0 z-10 bg-[#FAF5EB] shadow-[0_1px_0_#EBDCC7]">
-        <tr className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
+          <div className="overflow-auto max-h-[calc(100dvh-270px)]">
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 z-10 bg-[#FAF5EB] shadow-[0_1px_0_#EBDCC7]">
+                <tr className="text-[10px] font-black uppercase tracking-[0.1em] text-[#636E72]">
                   <th className="py-3.5 pl-5 pr-2">Customer</th>
                   <th className="py-3.5 px-2">Brand</th>
                   <th className="py-3.5 px-2">Barang &amp; Varian</th>
@@ -600,7 +609,11 @@ export function PesananClient({
         pemesanList={pemesanList}
         produkList={produkList}
         onClose={() => setBulkOpen(false)}
-        onCompleted={() => window.location.reload()}
+        onCompleted={() => {
+          mutate('pesanan')
+          mutate('produk')
+          mutate('pemesan')
+        }}
       />
 
       <ConfirmModal
@@ -615,7 +628,9 @@ export function PesananClient({
       <ConfirmModal
         isOpen={clearModalOpen}
         title="Hapus Semua Pesanan?"
-        message={`Seluruh ${pesananList.length} pesanan pada "${activeBatch?.nama_batch ?? 'Semua Batch'}" akan dihapus permanen. Pastikan sudah Export Excel sebagai backup.`}
+        message={`Seluruh ${pesananList.length} pesanan pada "${activeBatch?.nama_batch ?? 'Semua Batch'}" akan dihapus permanen.`}
+        requireConfirmText={activeBatch?.nama_batch ?? 'HAPUS SEMUA'}
+        onBackupFirst={handleExportExcel}
         isLoading={isClearing}
         onConfirm={handleClearData}
         onCancel={() => setClearModalOpen(false)}

@@ -12,6 +12,7 @@ import {
   hitungFeeLengkap,
   hitungNominalRule,
 } from '@/lib/feeCalculator'
+import { syncInvoiceTotals } from '@/lib/invoiceSync'
 import { useAturanFee } from '@/hooks/useJastipData'
 import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
 import type {
@@ -439,6 +440,13 @@ export function PesananFormModal({
           .single()
 
         if (error) throw error
+
+        // Sinkronisasi otomatis total invoice jika pesanan sudah masuk invoice
+        if (initialData.id_pengiriman) {
+          await syncInvoiceTotals(initialData.id_pengiriman)
+          mutate('invoices')
+        }
+
         mutate('pesanan')
         onSaved([data as unknown as PesananWithRelations], true)
       } else {
@@ -502,6 +510,15 @@ export function PesananFormModal({
             className="bg-[#FF6B6B]/10 border border-[#FF6B6B]/30 text-[#FF6B6B] rounded-2xl px-4 py-3 text-xs font-bold"
           >
             {errorMsg}
+          </div>
+        )}
+
+        {initialData?.id_pengiriman && (
+          <div className="bg-[#4ECDC4]/10 border border-[#4ECDC4]/30 text-[#2D3436] rounded-2xl px-4 py-2.5 text-xs font-bold flex items-center gap-2">
+            <Icon icon="solar:info-circle-bold" width={18} height={18} className="text-[#4ECDC4] shrink-0" />
+            <span>
+              Pesanan ini sudah masuk Invoice. Perubahan qty, harga, diskon, atau fee akan otomatis memperbarui total Invoice.
+            </span>
           </div>
         )}
 
