@@ -8,7 +8,6 @@ import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah } from '@/lib/utils'
 import { isMissingWa } from '@/lib/bulkUpload'
 import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
-import { generateAndUploadInvoicePdf } from '@/lib/invoicePdf'
 import { useDesktopShortcuts } from '@/hooks/useDesktopShortcuts'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { CreateInvoiceModal } from './CreateInvoiceModal'
@@ -70,9 +69,7 @@ export function InvoiceClient({
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null)
   const [previewItems, setPreviewItems] = useState<PesananWithRelations[]>([])
   const [loadingPreview, setLoadingPreview] = useState(false)
-  const [sendingPdf, setSendingPdf] = useState(false)
-  const [copiedLink, setCopiedLink] = useState(false)
-  const [pdfError, setPdfError] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   // Generate Massal
   const [bulkGenOpen, setBulkGenOpen] = useState(false)
@@ -96,7 +93,6 @@ export function InvoiceClient({
     onEscape: () => setSelectedInvoiceId(null),
   })
 
-  // Kelompokkan pesanan siap tagih per customer untuk Generate Massal
   const unbilledByCustomer = useMemo(() => {
     const map = new Map<string, PesananWithRelations[]>()
     for (const item of unbilled) {
@@ -128,17 +124,14 @@ export function InvoiceClient({
   )
 
   useEffect(() => {
-    setCopiedLink(false)
     if (!selectedInvoiceId) {
       setPreviewItems([])
-      setPdfError(null)
       return
     }
 
     let cancelled = false
     async function loadItems() {
       setLoadingPreview(true)
-      setPdfError(null)
       try {
         const { data } = await supabase
           .from('pesanan')
@@ -164,6 +157,50 @@ export function InvoiceClient({
       cancelled = true
     }
   }, [selectedInvoiceId, supabase])
+
+  function buildPublicInvoiceUrl(nomorInvoice: string): string {
+    return `${window.location.origin}/cek-invoice?inv=${encodeURIComponent(nomorInvoice)}`
+  }
+
+  async function handleCopyPublicLink(inv: InvoiceWithRelations) {
+    try {
+      await navigator.clipboard.writeText(buildPublicInvoiceUrl(inv.nomor_invoice))
+      setCopiedId(inv.id)
+      setTimeout(() => {
+        setCopiedId((prev) => (prev === inv.id ? null : prev))
+      }, 2000)
+    } catch {
+      // Abaikan jika clipboard tidak diizinkan
+    }
+  }
+
+  function handleSendInvoiceWa(inv: InvoiceWithRelations) {
+    if (!inv.pemesan?.no_wa || isMissingWa(inv.pemesan.no_wa)) return
+
+    const sisa =
+      inv.status_pembayaran === 'lunas'
+        ? 0
+        : Math.max(0, inv.harga_total - inv.nominal_dp)
+    const cekUrl = buildPublicInvoiceUrl(inv.nomor_invoice)
+
+    const pesan = [
+      `Halo Kak ${inv.pemesan.nama_jastiper}, berikut invoice Jastip by Jejun:`,
+      ``,
+      `No. Invoice: ${inv.nomor_invoice}`,
+      `Total Tagihan: ${formatRupiah(inv.harga_total)}`,
+      inv.status_pembayaran === 'lunas'
+        ? `Status: LUNAS`
+        : `Sisa Bayar: ${formatRupiah(sisa)}`,
+      inv.resi ? `No. Resi (${inv.jasa_pengiriman || 'Kurir'}): ${inv.resi}` : '',
+      ``,
+      `Lihat rincian invoice, info pembayaran & status resi di sini:`,
+      cekUrl,
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+    window.open(buildWaLink(inv.pemesan.no_wa, pesan), '_blank', 'noopener,noreferrer')
+  }
 
   function handleCreated(created: InvoiceWithRelations, bundledIds: string[]) {
     setInvoices((prev) => [created, ...prev])
@@ -270,52 +307,6 @@ export function InvoiceClient({
     }
   }
 
-  async function handleCopyPublicLink(nomorInvoice: string) {
-    const url = `${window.location.origin}/cek-invoice?inv=${encodeURIComponent(nomorInvoice)}`
-    await navigator.clipboard.writeText(url)
-    setCopiedLink(true)
-    setTimeout(() => setCopiedLink(false), 2000)
-  }
-
-  async function handleSendPdfWa(inv: InvoiceWithRelations) {
-    if (!inv.pemesan?.no_wa || isMissingWa(inv.pemesan.no_wa)) return
-    setSendingPdf(true)
-    setPdfError(null)
-    try {
-      const pdfUrl = await generateAndUploadInvoicePdf(inv, previewItems)
-      const sisa =
-        inv.status_pembayaran === 'lunas'
-          ? 0
-          : Math.max(0, inv.harga_total - inv.nominal_dp)
-      const cekUrl = `${window.location.origin}/cek-invoice?inv=${encodeURIComponent(inv.nomor_invoice)}`
-
-      const pesan = [
-        `Halo Kak ${inv.pemesan.nama_jastiper}, berikut invoice Jastip by Jejun:`,
-        ``,
-        `No. Invoice: ${inv.nomor_invoice}`,
-        `Total: ${formatRupiah(inv.harga_total)}`,
-        inv.status_pembayaran === 'lunas'
-          ? `Status: LUNAS`
-          : `Sisa Tagihan: ${formatRupiah(sisa)}`,
-        inv.resi ? `No. Resi: ${inv.resi}` : '',
-        ``,
-        `Download Invoice PDF:`,
-        pdfUrl,
-        ``,
-        `Cek status & resi mandiri:`,
-        cekUrl,
-      ]
-        .filter(Boolean)
-        .join('\n')
-
-      window.open(buildWaLink(inv.pemesan.no_wa, pesan), '_blank', 'noopener,noreferrer')
-    } catch (err: unknown) {
-      setPdfError(err instanceof Error ? err.message : 'Gagal membuat & upload PDF.')
-    } finally {
-      setSendingPdf(false)
-    }
-  }
-
   return (
     <div className="space-y-4">
       <StickyToolbar
@@ -353,7 +344,6 @@ export function InvoiceClient({
             })}
           </div>
 
-          {/* Tombol Generate Massal 1-Klik */}
           {unbilledByCustomer.length > 0 && (
             <button
               type="button"
@@ -393,6 +383,8 @@ export function InvoiceClient({
                     ? 0
                     : Math.max(0, inv.harga_total - inv.nominal_dp)
                 const isSelected = selectedInvoiceId === inv.id
+                const isCopied = copiedId === inv.id
+                const hasWa = Boolean(inv.pemesan?.no_wa && !isMissingWa(inv.pemesan.no_wa))
 
                 return (
                   <article
@@ -452,6 +444,7 @@ export function InvoiceClient({
                       )}
                     </div>
 
+                    {/* Tombol Aksi Kartu */}
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-1.5">
                         <button
@@ -459,7 +452,7 @@ export function InvoiceClient({
                           onClick={() =>
                             setSelectedInvoiceId(isSelected ? null : inv.id)
                           }
-                          className={`hidden lg:flex h-9 px-3.5 rounded-full font-bold text-xs items-center gap-1.5 transition-colors cursor-pointer ${
+                          className={`hidden lg:flex h-9 px-3 rounded-full font-bold text-xs items-center gap-1.5 transition-colors cursor-pointer ${
                             isSelected
                               ? 'bg-[#4ECDC4] text-white'
                               : 'bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436]'
@@ -471,14 +464,43 @@ export function InvoiceClient({
 
                         <Link
                           href={`/invoice/${inv.id}`}
-                          className="lg:hidden h-9 px-3.5 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5"
+                          className="lg:hidden h-9 px-3 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5"
                         >
                           <Icon icon="solar:document-text-bold" width={15} height={15} className="text-[#FF6B6B]" />
-                          Detail / PDF
+                          Detail
                         </Link>
+
+                        {hasWa && (
+                          <button
+                            type="button"
+                            onClick={() => handleSendInvoiceWa(inv)}
+                            title="Kirim Invoice ke WA"
+                            aria-label={`Kirim invoice ${inv.nomor_invoice} ke WA`}
+                            className="w-9 h-9 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white flex items-center justify-center cursor-pointer shrink-0"
+                          >
+                            <Icon icon="solar:chat-round-line-bold" width={16} height={16} />
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPublicLink(inv)}
+                          title={isCopied ? 'Link Tersalin!' : 'Salin Link Invoice'}
+                          aria-label={`Salin link ${inv.nomor_invoice}`}
+                          className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                            isCopied
+                              ? 'bg-[#4ECDC4] text-white'
+                              : 'bg-[#FAF5EB] text-[#2D3436] hover:bg-[#F0E6D6]'
+                          }`}
+                        >
+                          <Icon
+                            icon={isCopied ? 'solar:check-circle-bold' : 'solar:link-round-bold'}
+                            width={16}
+                            height={16}
+                          />
+                        </button>
                         <button
                           type="button"
                           onClick={() => setEditingInvoice(inv)}
@@ -538,32 +560,33 @@ export function InvoiceClient({
 
               <button
                 type="button"
-                onClick={() => handleCopyPublicLink(selectedInvoice.nomor_invoice)}
-                className="h-9 px-3 rounded-full bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                onClick={() => handleCopyPublicLink(selectedInvoice)}
+                className={`h-9 px-3 rounded-full font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  copiedId === selectedInvoice.id
+                    ? 'bg-[#4ECDC4] text-white'
+                    : 'bg-[#FAF5EB] hover:bg-[#F0E6D6] text-[#2D3436]'
+                }`}
               >
                 <Icon
-                  icon={copiedLink ? 'solar:check-circle-bold' : 'solar:link-round-bold'}
+                  icon={
+                    copiedId === selectedInvoice.id
+                      ? 'solar:check-circle-bold'
+                      : 'solar:link-round-bold'
+                  }
                   width={15}
                   height={15}
-                  className="text-[#4ECDC4]"
                 />
-                {copiedLink ? 'Tersalin!' : 'Link Cek'}
+                {copiedId === selectedInvoice.id ? 'Link Tersalin!' : 'Copy Link'}
               </button>
 
               {selectedInvoice.pemesan?.no_wa && !isMissingWa(selectedInvoice.pemesan.no_wa) && (
                 <button
                   type="button"
-                  disabled={sendingPdf || loadingPreview}
-                  onClick={() => handleSendPdfWa(selectedInvoice)}
-                  className="h-9 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  onClick={() => handleSendInvoiceWa(selectedInvoice)}
+                  className="h-9 px-3.5 rounded-full bg-[#4ECDC4] hover:bg-[#3dbdb4] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Icon
-                    icon={sendingPdf ? 'solar:refresh-bold' : 'solar:chat-round-line-bold'}
-                    width={15}
-                    height={15}
-                    className={sendingPdf ? 'animate-spin' : ''}
-                  />
-                  {sendingPdf ? 'Upload PDF...' : 'Kirim PDF WA'}
+                  <Icon icon="solar:chat-round-line-bold" width={15} height={15} />
+                  Kirim Invoice WA
                 </button>
               )}
 
@@ -575,12 +598,6 @@ export function InvoiceClient({
                 Cetak
               </Link>
             </div>
-
-            {pdfError && (
-              <div role="alert" className="bg-[#FF6B6B]/10 border border-[#FF6B6B]/30 text-[#FF6B6B] rounded-xl px-3 py-2 text-xs font-bold">
-                {pdfError}
-              </div>
-            )}
 
             <div className="grid grid-cols-2 gap-3 text-xs font-bold">
               <div className="bg-[#FAF5EB]/70 rounded-2xl p-3 space-y-0.5">
