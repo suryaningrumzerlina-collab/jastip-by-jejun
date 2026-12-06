@@ -2,10 +2,13 @@
 
 import { useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { buildWaLink, formatRupiah, formatTanggalSingkat } from '@/lib/utils'
 import { hitungHargaTagihanPesanan } from '@/lib/feeCalculator'
 import { isAnonymousName, isMissingWa } from '@/lib/bulkUpload'
+import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
+import { exportPesananToExcel } from '@/lib/exportData'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { PesananFormModal } from './PesananFormModal'
 import { PesananBulkUploadModal } from './PesananBulkUploadModal'
@@ -50,6 +53,7 @@ export function PesananClient({
   produkList,
 }: PesananClientProps) {
   const supabase = createClient()
+  const { activeBatchId, activeBatch } = useActiveBatch()
 
   const [pesananList, setPesananList] = useState<PesananWithRelations[]>(initialPesanan)
   const [statusFilter, setStatusFilter] = useState<StatusJastip | 'semua'>('semua')
@@ -63,6 +67,8 @@ export function PesananClient({
 
   const [deletingPesanan, setDeletingPesanan] = useState<PesananWithRelations | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [clearModalOpen, setClearModalOpen] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
 
   const filteredPesanan = useMemo(() => {
@@ -108,6 +114,10 @@ export function PesananClient({
     } else {
       setPesananList((prev) => [...savedList, ...prev])
     }
+  }
+
+  function handleExportExcel() {
+    exportPesananToExcel(pesananList, activeBatch?.nama_batch ?? 'Semua_Batch')
   }
 
   async function handleQuickStatus(item: PesananWithRelations, nextStatus: StatusJastip) {
@@ -161,10 +171,32 @@ export function PesananClient({
 
       if (!error) {
         setPesananList((prev) => prev.filter((p) => p.id !== deletingPesanan.id))
+        mutate('pesanan')
       }
     } finally {
       setIsDeleting(false)
       setDeletingPesanan(null)
+    }
+  }
+
+  async function handleClearData() {
+    setIsClearing(true)
+    try {
+      let query = supabase.from('pesanan').delete()
+      if (activeBatchId !== 'semua') {
+        query = query.eq('id_batch', activeBatchId)
+      } else {
+        query = query.neq('id', '00000000-0000-0000-0000-000000000000')
+      }
+
+      const { error } = await query
+      if (!error) {
+        setPesananList([])
+        mutate('pesanan')
+      }
+    } finally {
+      setIsClearing(false)
+      setClearModalOpen(false)
     }
   }
 
@@ -205,20 +237,42 @@ export function PesananClient({
           })}
         </div>
 
-        {/* Baris Sort & Switch Layout */}
+        {/* Baris Sort, Export, Clear & Switch Layout */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
-            <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              aria-label="Urutkan pesanan"
-              className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-[#EBDCC7]/70 shadow-xs">
+              <Icon icon="solar:sort-vertical-bold" width={15} height={15} className="text-[#4ECDC4]" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                aria-label="Urutkan pesanan"
+                className="bg-transparent text-xs font-bold text-[#2D3436] focus:outline-none cursor-pointer"
+              >
+                <option value="waktu_desc">Terbaru</option>
+                <option value="waktu_asc">Terlama</option>
+                <option value="nama_asc">Nama (A–Z)</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              disabled={pesananList.length === 0}
+              onClick={handleExportExcel}
+              className="px-3 py-1.5 rounded-full bg-white border border-[#EBDCC7]/70 shadow-xs text-xs font-bold text-[#4ECDC4] flex items-center gap-1 cursor-pointer disabled:opacity-40"
             >
-              <option value="waktu_desc">Terbaru</option>
-              <option value="waktu_asc">Terlama</option>
-              <option value="nama_asc">Nama (A–Z)</option>
-            </select>
+              <Icon icon="solar:download-minimalistic-bold" width={15} height={15} />
+              <span>Export</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={pesananList.length === 0}
+              onClick={() => setClearModalOpen(true)}
+              className="px-3 py-1.5 rounded-full bg-white border border-[#FF6B6B]/30 shadow-xs text-xs font-bold text-[#FF6B6B] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            >
+              <Icon icon="solar:trash-bin-trash-bold" width={15} height={15} />
+              <span>Clear</span>
+            </button>
           </div>
 
           <div
@@ -373,7 +427,6 @@ export function PesananClient({
                         </button>
                       )}
 
-                      {/* Tombol WA tersedia di SEMUA status */}
                       {!missingWa && (
                         <button
                           type="button"
@@ -538,6 +591,15 @@ export function PesananClient({
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeletingPesanan(null)}
+      />
+
+      <ConfirmModal
+        isOpen={clearModalOpen}
+        title="Hapus Semua Pesanan?"
+        message={`Seluruh ${pesananList.length} pesanan pada "${activeBatch?.nama_batch ?? 'Semua Batch'}" akan dihapus permanen. Pastikan sudah Export Excel sebagai backup.`}
+        isLoading={isClearing}
+        onConfirm={handleClearData}
+        onCancel={() => setClearModalOpen(false)}
       />
     </div>
   )

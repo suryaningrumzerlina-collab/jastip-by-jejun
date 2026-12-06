@@ -2,8 +2,11 @@
 
 import { useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { formatRupiah } from '@/lib/utils'
+import { useActiveBatch } from '@/components/providers/ActiveBatchProvider'
+import { exportProdukToExcel } from '@/lib/exportData'
 import { StickyToolbar } from '@/components/ui/StickyToolbar'
 import { ProdukFormModal } from './ProdukFormModal'
 import { ProdukBulkUploadModal } from './ProdukBulkUploadModal'
@@ -14,6 +17,7 @@ type ViewMode = 'card' | 'table'
 
 export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
   const supabase = createClient()
+  const { activeBatchId, activeBatch, batchList } = useActiveBatch()
 
   const [produkList, setProdukList] = useState<Produk[]>(initialProduk)
   const [search, setSearch] = useState('')
@@ -26,17 +30,27 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
 
   const [deletingProduk, setDeletingProduk] = useState<Produk | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [clearModalOpen, setClearModalOpen] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
   const [feedbackError, setFeedbackError] = useState<string | null>(null)
+
+  const batchScopedProduk = useMemo(
+    () =>
+      activeBatchId === 'semua'
+        ? produkList
+        : produkList.filter((p) => p.id_batch === activeBatchId),
+    [produkList, activeBatchId]
+  )
 
   const filteredProduk = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return produkList
-    return produkList.filter(
+    if (!q) return batchScopedProduk
+    return batchScopedProduk.filter(
       (p) =>
         p.nama_barang.toLowerCase().includes(q) ||
         (p.brand && p.brand.toLowerCase().includes(q))
     )
-  }, [produkList, search])
+  }, [batchScopedProduk, search])
 
   const brandFolders = useMemo(() => {
     const map = new Map<string, Produk[]>()
@@ -67,6 +81,15 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
     }
   }
 
+  function handleExportExcel() {
+    const batchMap = new Map(batchList.map((b) => [b.id, b.nama_batch]))
+    exportProdukToExcel(
+      batchScopedProduk,
+      activeBatch?.nama_batch ?? 'Semua_Batch',
+      batchMap
+    )
+  }
+
   async function handleConfirmDelete() {
     if (!deletingProduk) return
     setIsDeleting(true)
@@ -90,9 +113,44 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
       }
 
       setProdukList((prev) => prev.filter((p) => p.id !== deletingProduk.id))
+      mutate('produk')
     } finally {
       setIsDeleting(false)
       setDeletingProduk(null)
+    }
+  }
+
+  async function handleClearData() {
+    setIsClearing(true)
+    setFeedbackError(null)
+
+    try {
+      let query = supabase.from('produk').delete()
+      if (activeBatchId !== 'semua') {
+        query = query.eq('id_batch', activeBatchId)
+      } else {
+        query = query.neq('id', '00000000-0000-0000-0000-000000000000')
+      }
+
+      const { error } = await query
+      if (error) {
+        if (error.code === '23503') {
+          setFeedbackError(
+            'Sebagian/semua produk tidak bisa dihapus karena masih terhubung dengan data pesanan. Hapus data pesanan pada batch ini terlebih dahulu.'
+          )
+        } else {
+          setFeedbackError(error.message)
+        }
+        return
+      }
+
+      setProdukList((prev) =>
+        activeBatchId === 'semua' ? [] : prev.filter((p) => p.id_batch !== activeBatchId)
+      )
+      mutate('produk')
+    } finally {
+      setIsClearing(false)
+      setClearModalOpen(false)
     }
   }
 
@@ -105,11 +163,18 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            {!groupByBrand && item.brand && (
-              <span className="inline-block text-[10px] font-black uppercase tracking-[0.12em] text-[#4ECDC4] mb-1">
-                {item.brand}
-              </span>
-            )}
+            <div className="flex items-center gap-1.5 flex-wrap mb-1">
+              {!groupByBrand && item.brand && (
+                <span className="inline-block text-[10px] font-black uppercase tracking-[0.12em] text-[#4ECDC4]">
+                  {item.brand}
+                </span>
+              )}
+              {item.nett && (
+                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#FAF5EB] border border-[#EBDCC7] text-[#636E72]">
+                  Nett
+                </span>
+              )}
+            </div>
             <h2 className="font-black text-lg text-[#2D3436] leading-snug">
               {item.nama_barang}
             </h2>
@@ -171,22 +236,42 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         secondaryActionIcon="solar:cloud-upload-bold"
         onSecondaryActionClick={() => setBulkOpen(true)}
       >
-        {/* Toggle Folder Brand, Import Excel & Switch Layout Card/Tabel */}
+        {/* Toggle Folder Brand, Export, Clear & Switch Layout Card/Tabel */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               disabled={viewMode === 'table'}
               onClick={() => setGroupByBrand((prev) => !prev)}
               aria-pressed={groupByBrand}
-              className={`px-3.5 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`px-3 py-1.5 rounded-full border border-[#EBDCC7] font-bold text-xs flex items-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 groupByBrand && viewMode === 'card'
                   ? 'bg-white text-[#FF6B6B] shadow-sm'
                   : 'bg-white/75 text-[#636E72] hover:bg-white'
               }`}
             >
-              <Icon icon="solar:folder-with-files-bold" width={16} height={16} />
-              <span>Folder Brand</span>
+              <Icon icon="solar:folder-with-files-bold" width={15} height={15} />
+              <span>Brand</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={batchScopedProduk.length === 0}
+              onClick={handleExportExcel}
+              className="px-3 py-1.5 rounded-full bg-white/80 hover:bg-white border border-[#EBDCC7] font-bold text-xs text-[#4ECDC4] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            >
+              <Icon icon="solar:download-minimalistic-bold" width={15} height={15} />
+              <span>Export</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={batchScopedProduk.length === 0}
+              onClick={() => setClearModalOpen(true)}
+              className="px-3 py-1.5 rounded-full bg-white/80 hover:bg-[#FF6B6B]/10 border border-[#FF6B6B]/30 font-bold text-xs text-[#FF6B6B] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            >
+              <Icon icon="solar:trash-bin-trash-bold" width={15} height={15} />
+              <span>Clear</span>
             </button>
           </div>
 
@@ -248,11 +333,10 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
       {filteredProduk.length === 0 ? (
         <div className="bg-white rounded-[2rem] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-[#EBDCC7]/50">
           <p className="font-bold text-sm text-[#636E72]">
-            {search ? 'Produk tidak ditemukan.' : 'Belum ada produk. Klik "+ Tambah" untuk memulai.'}
+            {search ? 'Produk tidak ditemukan.' : 'Belum ada produk untuk batch ini.'}
           </p>
         </div>
       ) : viewMode === 'table' ? (
-        /* TAMPILAN TABEL */
         <div className="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.05)] border border-[#EBDCC7]/50 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -272,6 +356,11 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
                     <tr key={item.id} className="hover:bg-[#FAF5EB]/40">
                       <td className="py-3 pl-4 pr-2 font-black min-w-[140px]">
                         {item.nama_barang}
+                        {item.nett && (
+                          <span className="ml-1.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-[#FAF5EB] border border-[#EBDCC7] text-[#636E72]">
+                            Nett
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-2 whitespace-nowrap text-[#4ECDC4]">
                         {item.brand || '-'}
@@ -312,7 +401,6 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
           </div>
         </div>
       ) : groupByBrand ? (
-        /* TAMPILAN FOLDER BY BRAND */
         <div className="space-y-3">
           {brandFolders.map(([brandName, items]) => (
             <details
@@ -345,7 +433,6 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
           ))}
         </div>
       ) : (
-        /* TAMPILAN CARD STANDAR */
         <div className="space-y-3">{filteredProduk.map(renderProdukCard)}</div>
       )}
 
@@ -371,6 +458,15 @@ export function ProdukClient({ initialProduk }: { initialProduk: Produk[] }) {
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeletingProduk(null)}
+      />
+
+      <ConfirmModal
+        isOpen={clearModalOpen}
+        title="Hapus Semua Produk?"
+        message={`Seluruh ${batchScopedProduk.length} produk pada "${activeBatch?.nama_batch ?? 'Semua Batch'}" akan dihapus permanen. Pastikan sudah backup/export Excel terlebih dahulu.`}
+        isLoading={isClearing}
+        onConfirm={handleClearData}
+        onCancel={() => setClearModalOpen(false)}
       />
     </div>
   )
