@@ -40,20 +40,26 @@ export function InvoicePrintActions({ invoice }: InvoicePrintActionsProps) {
         : Math.max(0, invoice.harga_total - invoice.nominal_dp)
 
     const pesan = [
-      `Halo Kak ${invoice.pemesan.nama_jastiper}, berikut invoice Jastip by Jejun:`,
+      `Halo, Kak ${invoice.pemesan.nama_jastiper}👋🏻`,
       ``,
+      `Terima kasih sudah berbelanja bersama Jastip by Jejun dan berkenan menunggu🤗`,
+      ``,
+      `Berikut kami kirimkan invoice atas pesanan Kakak ya:`,
       `No. Invoice: ${invoice.nomor_invoice}`,
       `Total Tagihan: ${formatRupiah(invoice.harga_total)}`,
       invoice.status_pembayaran === 'lunas'
         ? `Status: LUNAS`
         : `Sisa Bayar: ${formatRupiah(sisa)}`,
-      invoice.resi ? `No. Resi (${invoice.jasa_pengiriman || 'Kurir'}): ${invoice.resi}` : '',
-      ``,
+      ...(invoice.resi ? [`No. Resi (${invoice.jasa_pengiriman || 'Kurir'}): ${invoice.resi}`] : []),
       `Lihat rincian invoice, info pembayaran & status resi di sini:`,
       getPublicUrl(),
-    ]
-      .filter(Boolean)
-      .join('\n')
+      ``,
+      `❗️Mohon untuk diperiksa terlebih dahulu sebelum melakukan pembayaran ya Kak☺️ Pembayaran maksimal 1x24 jam sejak invoice ini dikirim.`,
+      ``,
+      `🛵 Untuk mempercepat proses pengiriman—pengecekan ongkir atau pick up instant—mohon konfirmasi alamat ya Kak.`,
+      ``,
+      `Terima kasih🤗✨`,
+    ].join('\n')
 
     window.open(buildWaLink(invoice.pemesan.no_wa, pesan), '_blank', 'noopener,noreferrer')
   }

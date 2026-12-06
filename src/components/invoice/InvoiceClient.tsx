@@ -174,7 +174,7 @@ export function InvoiceClient({
     }
   }
 
-  function handleSendInvoiceWa(inv: InvoiceWithRelations) {
+    function handleSendInvoiceWa(inv: InvoiceWithRelations) {
     if (!inv.pemesan?.no_wa || isMissingWa(inv.pemesan.no_wa)) return
 
     const sisa =
@@ -184,20 +184,26 @@ export function InvoiceClient({
     const cekUrl = buildPublicInvoiceUrl(inv.nomor_invoice)
 
     const pesan = [
-      `Halo Kak ${inv.pemesan.nama_jastiper}, berikut invoice Jastip by Jejun:`,
+      `Halo, Kak ${inv.pemesan.nama_jastiper}👋🏻`,
       ``,
+      `Terima kasih sudah berbelanja bersama Jastip by Jejun dan berkenan menunggu🤗`,
+      ``,
+      `Berikut kami kirimkan invoice atas pesanan Kakak ya:`,
       `No. Invoice: ${inv.nomor_invoice}`,
       `Total Tagihan: ${formatRupiah(inv.harga_total)}`,
       inv.status_pembayaran === 'lunas'
         ? `Status: LUNAS`
         : `Sisa Bayar: ${formatRupiah(sisa)}`,
-      inv.resi ? `No. Resi (${inv.jasa_pengiriman || 'Kurir'}): ${inv.resi}` : '',
-      ``,
+      ...(inv.resi ? [`No. Resi (${inv.jasa_pengiriman || 'Kurir'}): ${inv.resi}`] : []),
       `Lihat rincian invoice, info pembayaran & status resi di sini:`,
       cekUrl,
-    ]
-      .filter(Boolean)
-      .join('\n')
+      ``,
+      `❗️Mohon untuk diperiksa terlebih dahulu sebelum melakukan pembayaran ya Kak☺️ Pembayaran maksimal 1x24 jam sejak invoice ini dikirim.`,
+      ``,
+      `🛵 Untuk mempercepat proses pengiriman—pengecekan ongkir atau pick up instant—mohon konfirmasi alamat ya Kak.`,
+      ``,
+      `Terima kasih🤗✨`,
+    ].join('\n')
 
     window.open(buildWaLink(inv.pemesan.no_wa, pesan), '_blank', 'noopener,noreferrer')
   }
