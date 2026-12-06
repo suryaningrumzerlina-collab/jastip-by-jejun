@@ -157,9 +157,10 @@ export default async function InvoiceDetailPage({
             <tbody className="divide-y divide-[#FAF5EB] text-xs font-bold text-[#2D3436]">
               {items.map((item) => {
                 const hargaNetto = Math.max(0, item.harga_satuan - (item.diskon_satuan ?? 0))
-                const feeTampil = item.nett
+                const feeSatuanTampil = item.nett
                   ? (item.extra_fee_satuan ?? 0)
                   : (item.fee_satuan ?? 0)
+                const feeTampil = feeSatuanTampil * item.qty
                 const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
 
                 return (

@@ -279,7 +279,7 @@ export default function CekInvoicePage() {
                           {formatRupiah(item.harga_netto)}
                         </td>
                         <td className="py-2.5 px-1.5 text-right whitespace-nowrap text-[#4ECDC4]">
-                          {item.fee_tampil > 0 ? formatRupiah(item.fee_tampil) : '-'}
+                          {item.fee_tampil > 0 ? formatRupiah(item.fee_tampil * item.qty) : '-'}
                         </td>
                         <td className="py-2.5 pl-1.5 text-right whitespace-nowrap font-black">
                           {formatRupiah(item.subtotal)}

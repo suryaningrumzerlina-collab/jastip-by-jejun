@@ -714,9 +714,10 @@ export function InvoiceClient({
                   <tbody className="divide-y divide-[#FAF5EB] text-[11px] font-bold text-[#2D3436]">
                     {previewItems.map((item) => {
                       const hargaNetto = Math.max(0, item.harga_satuan - (item.diskon_satuan ?? 0))
-                      const feeTampil = item.nett
+                      const feeSatuanTampil = item.nett
                         ? (item.extra_fee_satuan ?? 0)
                         : (item.fee_satuan ?? 0)
+                      const feeTampil = feeSatuanTampil * item.qty
                       const { subtotalTagihan } = hitungHargaTagihanPesanan(item)
 
                       return (
