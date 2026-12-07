@@ -178,6 +178,22 @@ export default function InvoiceManualPage() {
     setPasteNotice(null)
   }
 
+    function handleExportPdf() {
+    const prevTitle = document.title
+    const cleanName = (namaCustomer.trim() || 'Customer').replace(/[\\/:*?"<>|]/g, '')
+    const cleanInv = (nomorInvoice.trim() || 'INVOICE').replace(/[\\/:*?"<>|]/g, '')
+
+    document.title = `${cleanName} - ${cleanInv}`
+
+    const restoreTitle = () => {
+      document.title = prevTitle
+      window.removeEventListener('afterprint', restoreTitle)
+    }
+    window.addEventListener('afterprint', restoreTitle)
+
+    window.print()
+  }
+
   return (
     <div className="min-h-dvh bg-[#FAF5EB] print:bg-white px-4 sm:px-6 lg:px-8 py-6 print:p-0">
       <div className="max-w-[1550px] mx-auto space-y-5 print:max-w-none print:space-y-0">
@@ -201,10 +217,9 @@ export default function InvoiceManualPage() {
               <Icon icon="solar:refresh-bold" width={16} height={16} />
               Reset Form
             </button>
-
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handleExportPdf}
               className="h-10 px-5 rounded-full bg-[#FF6B6B] hover:bg-[#ff5252] active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
             >
               <Icon icon="solar:printer-bold" width={17} height={17} />
