@@ -1,10 +1,12 @@
-import { type NextRequest } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import { updateSession } from '@/lib/supabase/middleware'
 
 export async function middleware(request: NextRequest) {
-  const isPublicRoute =
-  request.nextUrl.pathname.startsWith('/login') ||
-  request.nextUrl.pathname.startsWith('/cek-invoice')
+  // Loloskan halaman publik /cek-invoice tanpa cek sesi login
+  if (request.nextUrl.pathname.startsWith('/cek-invoice')) {
+    return NextResponse.next()
+  }
+
   return await updateSession(request)
 }
 
