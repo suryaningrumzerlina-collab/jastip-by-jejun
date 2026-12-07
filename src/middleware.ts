@@ -2,8 +2,13 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { updateSession } from '@/lib/supabase/middleware'
 
 export async function middleware(request: NextRequest) {
-  // Loloskan halaman publik /cek-invoice tanpa cek sesi login
-  if (request.nextUrl.pathname.startsWith('/cek-invoice')) {
+  const pathname = request.nextUrl.pathname
+
+  // Loloskan halaman publik tanpa cek sesi login
+  if (
+    pathname.startsWith('/cek-invoice') ||
+    pathname.startsWith('/invoice-manual')
+  ) {
     return NextResponse.next()
   }
 
