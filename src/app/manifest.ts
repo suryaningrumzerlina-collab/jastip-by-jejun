@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Aplikasi admin pencatatan pesanan dan pengiriman Jastip by Jejun',
     start_url: '/',
     display: 'standalone',
-    orientation: 'portrait',
+    orientation: 'any',
     background_color: '#FAF5EB',
     theme_color: '#FAF5EB',
     icons: [
