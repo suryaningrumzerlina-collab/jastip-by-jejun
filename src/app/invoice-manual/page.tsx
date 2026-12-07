@@ -15,6 +15,14 @@ interface ManualRow {
 
 type StatusBayar = 'belum_lunas' | 'dp' | 'lunas'
 
+const QRIS_IMAGE_PATH = '/images/payment/qris.png'
+const ADMIN_WA_DISPLAY = '0858-7770-7080'
+
+const BANK_ACCOUNTS = [
+  { bank: 'BCA', norek: '3010294907', atasNama: 'Khoirunnisa Aulia' },
+  { bank: 'BRI', norek: '020601023299537', atasNama: 'Khoirunnisa Aulia' },
+] as const
+
 function generateDefaultInvoiceNo(): string {
   const now = new Date()
   const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`
@@ -57,8 +65,9 @@ export default function InvoiceManualPage() {
   const [statusBayar, setStatusBayar] = useState<StatusBayar>('belum_lunas')
   const [nominalDp, setNominalDp] = useState('0')
 
-  // Mode Fee: apakah kolom Fee di spreadsheet adalah Fee per Item atau Fee Total
+  // Mode Fee & QRIS fallback
   const [feePerItem, setFeePerItem] = useState(true)
+  const [qrisError, setQrisError] = useState(false)
 
   // Data Tabel Spreadsheet
   const [rows, setRows] = useState<ManualRow[]>([createEmptyRow()])
@@ -88,7 +97,6 @@ export default function InvoiceManualPage() {
     const text = e.clipboardData.getData('text/plain')
     if (!text) return
 
-    // Hanya jalankan auto-parse jika mengandung Tab atau Enter (baris banyak / kolom banyak)
     if (!text.includes('\t') && !text.includes('\n')) return
 
     e.preventDefault()
@@ -104,7 +112,6 @@ export default function InvoiceManualPage() {
 
     for (const line of lines) {
       const cols = line.split('\t').map((c) => c.trim())
-      // Lewati baris header jika user ikut menyalin header tabel
       const firstLower = (cols[0] ?? '').toLowerCase()
       if (
         (firstLower === 'barang' || firstLower === 'nama barang' || firstLower === 'produk') &&
@@ -574,7 +581,7 @@ export default function InvoiceManualPage() {
               </div>
 
               {/* Info Customer & Pengiriman */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
+              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 text-xs font-bold">
                 <div className="bg-[#FAF5EB]/80 rounded-2xl p-4 space-y-1">
                   <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[#636E72]">
                     Kepada Customer
@@ -682,6 +689,63 @@ export default function InvoiceManualPage() {
                 <div className="flex justify-between items-center pt-1 text-lg font-black text-[#FF6B6B]">
                   <span>Sisa Bayar</span>
                   <span>{formatRupiah(summary.sisaBayar)}</span>
+                </div>
+              </div>
+
+              {/* Informasi Pembayaran: Rekening & QRIS (Ikut tercetak di PDF) */}
+              <div className="border-t-2 border-dashed border-[#EBDCC7] pt-5 break-inside-avoid">
+                <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[#4ECDC4] mb-3">
+                  Informasi Pembayaran
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 print:grid-cols-12 gap-4 items-center">
+                  {/* Kiri: Daftar Rekening & WA Konfirmasi */}
+                  <div className="sm:col-span-7 print:col-span-7 space-y-2.5">
+                    {BANK_ACCOUNTS.map((acc) => (
+                      <div
+                        key={acc.bank}
+                        className="bg-[#FAF5EB]/80 rounded-2xl px-4 py-2.5 border border-[#EBDCC7]/70"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-white border border-[#EBDCC7] text-[#2D3436]">
+                            Bank {acc.bank}
+                          </span>
+                          <span className="text-[11px] font-bold text-[#636E72]">
+                            a.n. {acc.atasNama}
+                          </span>
+                        </div>
+                        <p className="font-black text-base text-[#2D3436] tracking-wide mt-1">
+                          {acc.norek}
+                        </p>
+                      </div>
+                    ))}
+
+                    <p className="text-[11px] font-bold text-[#636E72] px-1 pt-0.5">
+                      Konfirmasi bukti transfer ke WA Admin:{' '}
+                      <span className="font-black text-[#2D3436]">{ADMIN_WA_DISPLAY}</span>
+                    </p>
+                  </div>
+
+                  {/* Kanan: QRIS */}
+                  <div className="sm:col-span-5 print:col-span-5 bg-[#FAF5EB]/80 rounded-2xl p-3 border border-[#EBDCC7]/70 flex flex-col items-center text-center">
+                    <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[#636E72] mb-2">
+                      Scan QRIS
+                    </p>
+                    {!qrisError ? (
+                      <div className="bg-white p-2 rounded-xl border border-[#EBDCC7] w-36">
+                        <img
+                          src={QRIS_IMAGE_PATH}
+                          alt="QRIS Pembayaran Jastip by Jejun"
+                          onError={() => setQrisError(true)}
+                          className="w-full h-auto rounded-lg object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-full py-4 px-2 rounded-xl bg-white border border-dashed border-[#EBDCC7] text-[10px] font-bold text-[#636E72]">
+                        QRIS belum tersedia
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </article>
